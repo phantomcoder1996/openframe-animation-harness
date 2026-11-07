@@ -2,29 +2,50 @@
 
 This workspace is configured with an end-to-end, multi-agent generative animation production studio for **Google Veo 3.1**, **Gemini Omni Flash** (`gemini-omni-1.1-flash`), **Gemini 2.5 Flash Image** (`Nano Banana Pro` / `Imagen 3`), and **Gemini TTS Flash**, adhering to the 10-second single-clip generation limit, Google Flow `@tag` handle consistency, Start/End Frame (`Frame 0` / `Frame N`) Delta-Edit conditioning, and a persistent **Movie Continuity RAG Database** (`movie_memory.db`).
 
-## 1. Configured Subagents (`agents/`)
+## 1. Discovered Skills (`.agents/skills/`)
+The following 14 skills are located in `.agents/skills/` and are automatically recognized by Anti-Gravity:
 
-The following 8 subagents are available to produce scenes end-to-end:
-
-| Agent Name | Role | Primary Function |
-| :--- | :--- | :--- |
-| `production_supervisor` | Master Orchestrator & Co-Director | Directorial grammar, pipeline orchestration, project packaging, RAG consistency |
-| `showrunner` | Narrative Architect & Drama Lead | Conflict curves, 3-act pacing, dramatic stakes, 2-3 plot twist options |
-| `screenwriter` | Dialogue Screenwriter & Casual Speech Lead | Naturalistic casual dialogue, contractions, sentence fragments, anti-novelistic prose |
-| `art_director` | Visual Development & Global Asset Locking | 4-view turnaround sheets (`#808080`), master location plates, hero props, `@tags` |
-| `voice_director` | Voice Identity & Vocal Performance | Voice profiles (timbre, pitch, resonance), syllabic timing, Gemini TTS Flash directives |
-| `cinematographer` | Director of Photography & Video Prompts | Micro-shot breakdowns (<= 10s), camera staging, Omni & Veo video prompt writing |
-| `keyframe_artist` | Shot Keyframe Director (F0 & FN) | Veo Frame 0 Multi-Image Reference Fusion & Frame N Delta-Edit composition |
-| `sound_designer` | Supervising Sound Editor & Staging | 4-stem soundstage (DX, AMB, SFX, MX), inline video audio tags, J/L-cuts |
+1. `co-director-creative-strategy`: Directorial axes (POV, creative strategy, aesthetic archetypes) and top-down agent directives.
+2. `narrative-drama-twists`: Conflict curves, 3-act pacing, and 2-3 plot twist alternatives.
+3. `natural-dialogue-screenplay`: Natural casual dialogue, anti-archaic prose, mandatory contractions, sentence fragments, interruptions, deflections, and authentic subtext.
+4. `character-locking`: Deterministic character DNA, 4-view turnaround sheets on neutral grey (`#808080`), optional 5th macro eye/feature lock panel, and `@tag` reference locks.
+5. `location-locking`: Master Location Plates (empty sets), 180° axis staging, lighting vectors, and spatial landmarks.
+6. `hero-prop-locking`: Prop taxonomy (Set Dressing vs Hero Props vs MacGuffins vs VFX), 4-angle prop sheets, inert-vs-active states, and anti-fusion rules.
+7. `voice-design-locking`: Character vocal identity (timbre, resonance, pitch baseline, accent) and AI voice design synthesis prompts.
+8. `vocal-performance-director`: Sentence-level intonation, emphasis targets, stability, and emotional tone for Gemini TTS Flash.
+9. `shot-transition-planner`: $\le 10\text{s}$ shot budget, micro-shot pacing (2-8.5s), Cut-on-Action, Shot-Reverse-Shot, and Frame 0/N interpolation.
+10. `shot-keyframe-builder`: Generates Veo Start Frame (`Frame 0`) Multi-Image Reference Fusion prompts and End Frame (`Frame N`) Delta-Edit prompts anchored on `Frame 0`, plus cross-shot keyframe chaining.
+11. `veo-omni-prompt-builder`: Empirically optimized video prompt builder for Google Veo 3.1 (`Frame 0` $\to$ `Frame N` Transition & Physics Interpolation + 5-part formula) and Gemini Omni Flash ($\le 10\text{s}$ Reference-Materials conditioning with timecoded sub-beats and Positive Lock Stack).
+12. `soundstage-designer`: 4-stem soundstage (DX, AMB, SFX, MX), inline sound tags, J/L-cut split audio timing.
+13. `continuity-rag-memory`: Queries and updates the Movie Continuity RAG Database (`movie_memory.db` & `movie_memory_db.json`) to track all image/video prompts, link actual rendered images/videos, and retrieve prior shots/assets across scenes.
+14. `production-packager`: Schema validation, project scaffolding, and package exports.
+15. `fish-audio-api`: High-fidelity neural speech synthesis via Fish Audio REST and WebSocket APIs. In this studio, the Voice Director is strictly mandated to use the flagship free model `s2.1-pro-free` (available for free for November) with inline emotion tags (`[whispering]`, `[sighs]`) and character voice IDs.
 
 ---
 
-## 2. Production Pipeline Flow
+## 2. Configured Subagents (`.agents/agents/`)
+
+The following 8 subagents are defined and can be invoked via `invoke_subagent`:
+
+| Agent Name | Role | Primary Skills |
+| :--- | :--- | :--- |
+| `production_supervisor` | Master Orchestrator & Co-Director | `co-director-creative-strategy`, `continuity-rag-memory`, `production-packager` |
+| `showrunner` | Narrative Architect & Drama Lead | `narrative-drama-twists`, `co-director-creative-strategy` |
+| `screenwriter` | Dialogue Screenwriter & Casual Speech Specialist | `natural-dialogue-screenplay`, `narrative-drama-twists` |
+| `art_director` | Visual Development & Global Asset Locking | `character-locking`, `location-locking`, `hero-prop-locking`, `continuity-rag-memory` |
+| `voice_director` | Voice Identity, Acting & Neural TTS Synthesis | `voice-design-locking`, `vocal-performance-director`, `fish-audio-api` (model: `s2.1-pro-free`) |
+| `cinematographer` | Director of Photography, Shot Planner & Video Prompt Director | `shot-transition-planner`, `veo-omni-prompt-builder`, `shot-keyframe-builder`, `continuity-rag-memory` |
+| `keyframe_artist` | Shot Keyframe Director (`Frame 0` Fusion & `Frame N` Delta-Edit) | `shot-keyframe-builder`, `continuity-rag-memory`, `character-locking`, `location-locking`, `hero-prop-locking` |
+| `sound_designer` | Supervising Sound Editor & Staging | `soundstage-designer` |
+
+---
+
+## 3. Production Pipeline Execution Order & Continuity RAG Memory
 
 ```mermaid
 flowchart TD
     Supervisor["1. Production Supervisor & Co-Director"]
-    RAG[("Movie Continuity RAG DB\n(movie_memory.db / .json)\nPrompts + Rendered Media URIs")]
+    RAG[("Movie Continuity RAG DB\n(movie_memory.db / .json)\nPrompts + Rendered Image/Video URIs")]
     Showrunner["2. Showrunner (Drama Beats & Twists)"]
     Screenwriter["3. Screenwriter (Natural Casual Dialogue)"]
     ArtDirector["4. Art Director (Global Asset Sheets & World State)"]
@@ -55,48 +76,41 @@ flowchart TD
 
 ---
 
-## 3. Strict Generative Guardrails & Model Paradigms
+## 4. Empirical Prompt Templates (`templates/`) & Reference Scene (`reference_scene_08/`)
 
-1. **The 10-Second Physical Law**:
-   - Single video generation model limit is strictly 10.0 seconds.
-   - Recommended micro-shot duration is 2.5s – 8.0s for dramatic pacing and cut-on-action transitions.
-
-2. **Google Veo 3.1 Start/End Frame Interpolation**:
-   - Conditioned on `first_frame` (`Frame 0`) and `last_frame` (`Frame N`).
-   - The video prompt must direct **only camera movement, action trajectory, and physics**. Never re-describe static set dressings or costume elements already rendered in the keyframes.
-   - Keyframe Generation: `Frame 0` is composed via Multi-Image Reference Fusion (`@char` + `@loc` + `@prop`). `Frame N` must be prompted using the **Delta-Edit Method** anchored on `Frame 0` to prevent background or anatomical drift.
-
-3. **Gemini Omni Flash (`gemini-omni-1.1-flash`) Reference Conditioning**:
-   - Conditioned on Reference Materials (`@char_...`, `@loc_...`, `@prop_...`).
-   - Use `environment-reference-only` on location plates to ensure the model matches materials and lighting without locking into the empty plate's exact camera perspective.
-   - Prompts must divide duration into timestamped sub-beats (`[00:00 - 00:03]`, `[00:03 - 00:07]`).
-   - Positive Lock Stack only: Avoid negative clauses like "no camera shake"; instead write "smooth mechanical slider track".
-
-4. **Movie Continuity RAG Database**:
-   - All shots, prompts, entities, and rendered image/video file URIs are indexed into `movie_memory.db`.
-   - Before drafting new scenes, retrieve historical context packs via `studio_toolkit rag-context-pack`.
-   - When keyframes or video clips are rendered, link them immediately via `studio_toolkit db-link-media`.
+- **Image Generation Templates (`templates/image/`)**:
+  - `01_character_turnaround_4view.template.md` (`#808080` 4-view + optional 5th macro eye/feature lock)
+  - `02_location_master_plate.template.md` (16:9 empty set, 180° axis, cardinal anchors, lighting vectors)
+  - `03_hero_prop_4view.template.md` (`#808080` 4-panel prop turnaround + inert/active states)
+  - `04_veo_shot_start_frame.template.md` (`Frame 0` Multi-Image Reference Fusion prompt)
+  - `05_veo_shot_end_frame.template.md` (`Frame N` Delta-Edit prompt anchored on `Frame 0`)
+  - `06_scene_storyboard_grid.template.md` (Multi-panel composite storyboard sheet)
+- **Video Generation Templates (`templates/video/`)**:
+  - `01_omni_reference_video.template.md` (Gemini Omni $\le 10.0\text{s}$ Reference-Materials prompt with `[MM:SS - MM:SS]` sub-beats, `environment-reference-only` protection, and Positive Lock Stack)
+  - `02_veo_start_end_frame_video.template.md` (Google Veo 3.1 `first_frame` + `last_frame` Transition & Physics Interpolation prompt + companion 5-part cinematographic prompt)
+- **Golden Reference Dummy Scene (`reference_scene_08/`)**:
+  - Complete 6-shot end-to-end breakdown of *Dar Al-Hikma* Scene 8 (*"The Long Evening & The Forgotten Boundary"*) with all camera angles, lenses, 4-stage lighting evolution, `Frame 0`/`Frame N` image prompts, and side-by-side Omni & Veo video prompts.
 
 ---
 
-## 4. Deterministic Studio CLI Commands
+## 5. Deterministic Toolkit CLI & Continuity RAG Commands
 
 ```bash
-# Validate project or scene manifest against strict studio schemas
-python3 tools/studio_toolkit/cli.py validate path/to/scene_manifest.json
+# 1. Validate project or scene manifest (checks 10s limit, Flow tags, keyframes, dual prompts)
+python3 .agents/tools/studio_toolkit/cli.py validate reference_scene_08/scene_08_master.json
 
-# Export project into copy-paste prompt cards and machine manifests
-python3 tools/studio_toolkit/cli.py export path/to/scene_manifest.json ./exported_package
+# 2. Export full folder hierarchy (human text cards + keyframe prompts + machine JSON manifests)
+python3 .agents/tools/studio_toolkit/cli.py export reference_scene_08/scene_08_master.json ./reference_scene_08/exported_package
 
-# Ingest scene or project into the Movie Continuity RAG database
-python3 tools/studio_toolkit/cli.py db-ingest path/to/scene_manifest.json --db ./movie_memory.db
+# 3. Ingest scene/project manifest into the Movie Continuity RAG Database
+python3 .agents/tools/studio_toolkit/cli.py db-ingest reference_scene_08/scene_08_master.json --db ./movie_memory.db
 
-# Perform hybrid semantic/lexical RAG search
-python3 tools/studio_toolkit/cli.py rag-search --db ./movie_memory.db --query "dramatic low angle lighting" --tags "@char_protagonist"
+# 4. Hybrid RAG Search over historical shots, prompts, and linked media URIs
+python3 .agents/tools/studio_toolkit/cli.py rag-search --db ./movie_memory.db --query "Over-the-shoulder cedar divider warm reading lamp" --tags "@char_layan,@char_zayd"
 
-# Retrieve full continuity context pack for an upcoming scene
-python3 tools/studio_toolkit/cli.py rag-context-pack --db ./movie_memory.db --location "@loc_main_stage" --characters "@char_lead"
+# 5. Retrieve a Continuity Context Pack for an upcoming scene
+python3 .agents/tools/studio_toolkit/cli.py rag-context-pack --db ./movie_memory.db --location "@loc_reference_archives" --characters "@char_layan,@char_zayd"
 
-# Link rendered asset files or video generations to RAG memory
-python3 tools/studio_toolkit/cli.py db-link-media --db ./movie_memory.db --shot-id SHOT_01 --start-frame assets/keyframes/shot_01_f0.png --end-frame assets/keyframes/shot_01_fn.png --video assets/videos/shot_01_veo.mp4
+# 6. Link actual rendered images (Frame 0, Frame N, Asset Sheets) or videos to the RAG DB
+python3 .agents/tools/studio_toolkit/cli.py db-link-media --db ./movie_memory.db --shot-id SCENE_08_SHOT_01 --start-frame assets/keyframes/SCENE_08_SHOT_01_frame_0.png --end-frame assets/keyframes/SCENE_08_SHOT_01_frame_N.png --video assets/videos/SCENE_08_SHOT_01_veo.mp4
 ```

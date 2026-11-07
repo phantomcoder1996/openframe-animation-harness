@@ -36,7 +36,7 @@ Features deterministic 10-second micro-shot planning, Google Flow `@tag` entity 
 | `showrunner` | Narrative Architect & Drama Lead | Conflict curves, 3-act pacing, dramatic stakes, 2-3 plot twist options |
 | `screenwriter` | Dialogue Screenwriter & Casual Speech Lead | Naturalistic casual dialogue, contractions, sentence fragments, anti-novelistic prose |
 | `art_director` | Visual Development & Global Asset Locking | 4-view turnaround sheets (`#808080`), master location plates, hero props, `@tags` |
-| `voice_director` | Voice Identity & Vocal Performance | Voice profiles (timbre, pitch, resonance), syllabic timing, Gemini TTS Flash directives |
+| `voice_director` | Voice Identity, Acting & Neural TTS | Voice profiles, Fish Audio dialogue generation (mandated model: `s2.1-pro-free`), Gemini TTS directives |
 | `cinematographer` | Director of Photography & Video Prompts | Micro-shot breakdowns (<= 10s), camera staging, Omni & Veo video prompt writing |
 | `keyframe_artist` | Shot Keyframe Director (F0 & FN) | Veo Frame 0 Multi-Image Reference Fusion & Frame N Delta-Edit composition |
 | `sound_designer` | Supervising Sound Editor & Staging | 4-stem soundstage (DX, AMB, SFX, MX), inline video audio tags, J/L-cuts |
@@ -51,6 +51,7 @@ Features deterministic 10-second micro-shot planning, Google Flow `@tag` entity 
 - `character-locking`: Deterministic character DNA, 4-view turnaround sheets on neutral grey (`#808080`), and `@tag` reference locks.
 - `location-locking`: Master Location Plates (empty sets), 180° axis staging, lighting vectors, and spatial landmarks.
 - `hero-prop-locking`: Prop taxonomy (Set Dressing vs Hero Props vs MacGuffins vs VFX) and 4-angle prop sheets.
+- `fish-audio-api`: High-fidelity neural speech synthesis via Fish Audio, strictly instructed to use the free flagship model `s2.1-pro-free` (free for November) with inline emotion tags.
 - `voice-design-locking`: Character vocal identity (timbre, resonance, pitch baseline, accent) and voice synthesis prompts.
 - `vocal-performance-director`: Sentence-level intonation, emphasis targets, stability, and emotional tone for Gemini TTS.
 - `shot-transition-planner`: $\le 10\text{s}$ shot budget, micro-shot pacing, Cut-on-Action, Shot-Reverse-Shot, and Frame 0/N interpolation.
