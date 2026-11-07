@@ -10,5 +10,6 @@
     "keyframe",
     "rag-continuity",
     "screenplay"
-  ]
+  ],
+  "logo": "assets/logo.svg"
 }
