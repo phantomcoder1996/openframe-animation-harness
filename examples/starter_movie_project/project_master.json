@@ -1,0 +1,15 @@
+{
+  "project_title": "Chronicles of Aethelgard",
+  "logline": "A young archivist discovers an ancient celestial clock that manipulates time.",
+  "visual_archetype": "Cinematic 3D Animation / High Aesthetic Realism",
+  "color_space": "Rec.709",
+  "aspect_ratio": "16:9",
+  "frame_rate_fps": 24,
+  "asset_registry": {
+    "characters": [],
+    "locations": [],
+    "props": []
+  },
+  "world_state_timeline": [],
+  "scenes": []
+}

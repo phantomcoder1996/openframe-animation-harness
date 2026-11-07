@@ -1,0 +1,79 @@
+---
+name: continuity-rag-memory
+description: Query and update the Movie Continuity RAG Database (movie_memory.db & movie_memory_db.json) to retrieve historical prompts, character/prop appearance states, prior location shots, and linked rendered images/videos across scenes for long-horizon consistency.
+---
+
+# Movie Continuity RAG Memory Skill
+
+This skill governs how production agents interact with the **Movie Continuity RAG Database** (`.agents/tools/studio_toolkit/memory_db.py`) to guarantee long-range visual, spatial, and prompt consistency across an entire multi-scene film.
+
+This skill provides persistent visual and prompt memory across scenes for long-horizon consistency.
+1. **Every locked Asset (`@char_*`, `@loc_*`, `@prop_*`, `@voice_*`)**, its appearance-state variants, its locking prompt, and the file path (`media_uri`) to its rendered reference sheet or audio file.
+2. **Every Scene & Shot**, including:
+   - Camera angle, focal length, movement, lighting stage, and duration ($\le 10.0\text{s}$).
+   - **Image Prompts**: `start_frame_prompt` (`Frame 0`) and `end_frame_prompt` (`Frame N`).
+   - **Actual Rendered Image Links**: `start_frame_image_uri` and `end_frame_image_uri`.
+   - **Video Prompts**: `omni_video_prompt` ($\le 10\text{s}$ Reference-Materials format), `veo_interpolation_prompt` (`Frame 0` $\to$ `Frame N` format), and `veo_cinematographic_prompt`.
+   - **Actual Rendered Video & Audio Links**: `rendered_video_uri` and `dialogue_audio_uris`.
+   - **Continuity Chaining Links**: `chained_from_shot_uid` tracking cross-shot and cross-scene visual inheritance.
+
+---
+
+## 1. Pre-Scene Retrieval Workflow (Mandatory Before Drafting Prompts)
+
+Before the `art_director`, `cinematographer`, or `keyframe_artist` writes prompts for a new scene or shot, run a RAG query against `./movie_memory.db` to retrieve existing anchors:
+
+### A. Retrieve a Full Scene Continuity Context Pack
+```bash
+python3 .agents/tools/studio_toolkit/cli.py rag-context-pack \
+  --db ./movie_memory.db \
+  --location "@loc_reference_archives" \
+  --characters "@char_layan,@char_zayd" \
+  --props "@prop_photonic_slate,@prop_geological_survey"
+```
+**What this returns**:
+- Canonical & latest appearance-state prompts and `media_uri` links for all requested characters, locations, and props.
+- Historical shots filmed in the same `@loc_*` location, grouped by camera angle and lighting vector, along with their `start_frame_image_uri`, `end_frame_image_uri`, and `rendered_video_uri`.
+
+### B. Hybrid Semantic + Keyword + Tag Search (`rag-search`)
+When looking for a specific camera setup, lighting mood, or prop interaction from earlier in the movie:
+```bash
+python3 .agents/tools/studio_toolkit/cli.py rag-search \
+  --db ./movie_memory.db \
+  --query "Over-the-shoulder across low cedar divider warm reading lamp dusk" \
+  --tags "@char_layan,@char_zayd" \
+  --location "@loc_reference_archives" \
+  --top-k 5
+```
+**How to use the retrieved records**:
+1. **Prompt Consistency**: Reuse the exact proven architectural descriptors, hex color benchmarks, and Positive Lock Stack clauses from the retrieved shots.
+2. **Visual Reference Chaining**: If a retrieved shot has a populated `end_frame_image_uri` or `start_frame_image_uri` from the same camera setup, attach that image URI as a conditioning reference in the new shot's `Frame 0` prompt or Omni `INPUT ROLES` block!
+
+---
+
+## 2. Post-Scene Ingestion & Media Linking Workflow
+
+### A. Ingest Scene or Project Manifest into the RAG DB
+Whenever a scene manifest or master JSON is created or updated:
+```bash
+python3 .agents/tools/studio_toolkit/cli.py db-ingest <manifest_or_project.json> --db ./movie_memory.db
+```
+This automatically updates both `./movie_memory.db` (SQLite FTS5 + TF-IDF index) and `./movie_memory_db.json` (human-readable JSON mirror).
+
+### B. Link Actual Rendered Images (`Frame 0`, `Frame N`, Asset Sheets) & Videos
+Whenever an image generator (Nano Banana Pro / Imagen 3) or video generator (Veo 3.1 / Gemini Omni) renders an actual file, link it permanently to its shot or asset record:
+```bash
+python3 .agents/tools/studio_toolkit/cli.py db-link-media \
+  --db ./movie_memory.db \
+  --shot-id SCENE_08_SHOT_01 \
+  --start-frame assets/keyframes/SCENE_08/SCENE_08_SHOT_01_frame_0.png \
+  --end-frame assets/keyframes/SCENE_08/SCENE_08_SHOT_01_frame_N.png \
+  --video assets/videos/SCENE_08/SCENE_08_SHOT_01_veo.mp4
+```
+Or link a rendered asset sheet:
+```bash
+python3 .agents/tools/studio_toolkit/cli.py db-link-media \
+  --db ./movie_memory.db \
+  --asset-id CHAR_LAYAN \
+  --media-uri assets/characters/char_layan.png
+```

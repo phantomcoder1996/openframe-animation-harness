@@ -1,0 +1,61 @@
+---
+name: location-locking
+description: Establish spatial permanence and architectural stability across scenes by generating empty Master Location Plates, 180-degree axis staging rules, cardinal spatial anchors, lighting vectors, and Google Flow @tag handles. Prevents background mutability, flipping camera axes, and disappearing doors or windows.
+---
+
+# Location Permanence & Environment Locking Skill
+
+This skill enforces rigid environmental permanence, architectural grounding, and lighting vector consistency across scenes, ensuring background layouts do not warp or mutate between generative takes.
+
+
+## 1. Principles of Environmental Grounding
+
+Diffusion models routinely hallucinate non-existent doors, flip room orientations, or shift window placements between cuts. To prevent spatial drift:
+
+1. **Clean Master Plates First**: Environments are generated and locked **without characters present** before character animation begins. Characters are conditioned *into* pre-rendered architectural plates.
+2. **Cardinal Spatial Anchors**: Every virtual set is assigned fixed cardinal boundaries (North, South, East, West) and permanent landmarks.
+3. **The 180-Degree Camera Zone**: All camera setups must remain strictly on one side of the line of action to prevent mirrored eye-lines and flipped background lighting.
+4. **Permanent Lighting Vectors**: The primary key illumination angle (e.g. 30-degree high-angle West light) and secondary fill (e.g. warm East hearth) must remain invariant across all scene shots.
+
+## 2. Google Flow `@tag` Convention for Locations
+
+- Master establishing plate: `@LocationName_WideMaster` (e.g., `@Clocktower_WideMaster`).
+- Reverse angle setup: `@LocationName_ReverseAngle` (e.g., `@Clocktower_ReverseAngle`).
+- Interactive staging zone: `@LocationName_DeskZone` (e.g., `@Clocktower_WorkbenchZone`).
+- **Flow Tag Hygiene**: Always maintain spaces surrounding the tag within prompt prose:
+  `"...in the observatory @Clocktower_WideMaster near the arched window..."`
+- **Location Reference Lock**:
+  ```
+  Reference lock — @Clocktower_WideMaster defines the immutable architectural geometry: do not alter furniture placement, timber ceiling rafters, brick textures, or window framing.
+  ```
+
+## 3. Master Location Plate Prompt Templates
+
+### A. Wide Establishing Master Plate Prompt:
+```
+A master cinematic environment reference plate for an animation production, widescreen 16:9 format.
+EMPTY SET WITH ZERO CHARACTERS PRESENT.
+
+SET NAME: [e.g. The Clocktower Laboratory]
+ARCHITECTURAL STYLE: [e.g. Victorian Steampunk integrated with stylized 3D animation aesthetics. Exposed dark timber ceiling rafters, curved terracotta brick masonry, bolted iron support girders, polished dark oak plank flooring.]
+
+SPATIAL LAYOUT & LANDMARKS:
+- North Boundary: [e.g. Floor-to-ceiling mahogany bookshelves with a rolling brass ladder.]
+- West Boundary: [e.g. Massive 14-foot tall stained-glass rose window overlooking twilight sea cliffs.]
+- East Boundary: [e.g. Large inglenook fireplace with an ornate glowing cast-iron stove.]
+- Center Staging: [e.g. Heavy oak workbench cluttered with brass astrolabes, parchment maps, and glass vials.]
+
+LIGHTING VECTORS & PALETTE:
+- Primary Key Light: Cool late-afternoon twilight streaming through the West stained-glass window at a 30-degree downward angle.
+- Secondary Fill: Warm flickering amber glow from the East fireplace hearth.
+- Practical Lights: Miniature glowing filaments inside vacuum tube displays resting on desk surfaces.
+- Palette Benchmarks: Aged terracotta brick (#8B4513), oiled mahogany wood (#4A2E18), burnished brass (#C5A059), twilight indigo sky (#1E22AA).
+
+RENDER:
+Pristine stylized 3D environment render, volumetric light shafts with floating dust motes, rich atmospheric depth, deep focus, sharp architectural edges, zero people, zero watermarks, zero text.
+```
+
+### B. Multi-Angle Concept Sheet Prompt (Google Flow / AI Concepting):
+```
+An official animation production environment concept sheet, widescreen format. Multiple views of [LOCATION NAME], including a wide establishing shot, reverse entrance angle, and detailed workbench close-ups. Day and twilight lighting color script callouts. Stylized 3D CGI aesthetic, bold structural linework, rich painterly textures, architectural annotations, clean production art layout on a neutral grey background.
+```

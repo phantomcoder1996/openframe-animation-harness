@@ -1,0 +1,14 @@
+{
+  "name": "antigravity-animation-studio",
+  "version": "1.0.0",
+  "description": "End-to-end multi-agent studio for generative animation production with Google Veo 3.1, Gemini Omni, Gemini 2.5 Flash Image, and Gemini TTS Flash, featuring Movie Continuity RAG memory.",
+  "author": "Antigravity Animation Studio Lab",
+  "keywords": [
+    "animation",
+    "veo-3.1",
+    "gemini-omni",
+    "keyframe",
+    "rag-continuity",
+    "screenplay"
+  ]
+}
