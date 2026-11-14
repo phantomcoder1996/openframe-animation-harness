@@ -59,3 +59,12 @@ Before drafting `Frame 0` for Shot $K$, check the **Movie Continuity RAG Databas
 1. **Direct Continuation / Continuous Camera Arc**: Reference `Shot K-1`'s `Frame N` (`end_frame_image_uri`) directly as the baseline anchor for `Shot K`'s `Frame 0`.
 2. **Cut-on-Action (e.g., Medium Reach $\to$ Macro Hand Insert)**: Anchor `Shot K`'s `Frame 0` on the exact limb angle, lighting direction, and prop state established in `Shot K-1`'s `Frame N`, starting `Shot K` with the hand already closed around the prop to prevent finger-object fusion.
 3. **Recurring Camera Setup (Shot-Reverse-Shot)**: When alternating between Character A (`Shot K`) and Character B (`Shot K+1`) and returning to Character A (`Shot K+2`), retrieve `Shot K`'s `Frame N` from the RAG database as the spatial/lighting baseline for `Shot K+2`'s `Frame 0`.
+
+---
+
+## 5. Google Flow MCP Integration (`flow_*`, 0 Credits)
+
+Stills cost **0 credits** in Google Flow—lock every `Frame 0` and `Frame N` visually before spending any video credits:
+1. **Batch `Frame 0` Stills**: Use `flow_agent_images` with `references` (attaching locked `@char_*`, `@loc_*`, `@prop_*` assets from `flow_assets` / `flow_characters`) and `scene_references` to render up to 50 on-model `Frame 0` keyframes in parallel at 0 credits, or `flow_generate` (image mode) for single frames.
+2. **Delta-Edit `Frame N` Stills**: Generate `Frame N` anchored on `Frame 0`'s Flow asset (`asset:<Frame_0_title>`) via `flow_generate` (image mode) or `flow_agent_images` so background geometry and lighting stay immutable.
+3. **Wait & Link**: Always poll with `flow_wait` until `finished: true`, verify titles with `flow_assets`, and link both `Frame 0` and `Frame N` paths into `movie_memory.db` (`cli.py db-link-media`).

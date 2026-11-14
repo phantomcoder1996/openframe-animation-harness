@@ -62,3 +62,13 @@ Once validated, compile the master package to disk:
 ```bash
 python -m tools.studio_toolkit.cli export project_master.json ./output_production_studio
 ```
+
+---
+
+## 4. Google Flow MCP Packaging & Media Sync (`flow_*`)
+
+When producing media through the `flow` MCP server:
+1. **Session & Asset Inventory**: Use `flow_status`, `flow_assets`, and `flow_characters` (or `flow_new_project` when starting fresh) to keep Flow project state aligned with `asset_registry.json`.
+2. **Download Without Paying Twice**: If a clip or still finished in Flow without landing locally, retrieve it via `flow_download` (free, including 1080p/2K upscales).
+3. **Final Assembly & Captions**: Stitch the validated shot sequence with `flow_assemble` and optionally burn subtitles / export `.srt` with `flow_captions`.
+4. **Link Output Media to RAG**: Register downloaded files from `~/flow-mcp-out/<project>/` into `movie_memory.db` using `cli.py db-link-media`.

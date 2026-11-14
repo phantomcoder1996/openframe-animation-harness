@@ -68,3 +68,12 @@ Every scene requires four balanced acoustic stems:
   }
 }
 ```
+
+---
+
+## 4. Google Flow MCP Assembly, Mixing & Captions (`flow_assemble`, `flow_transcribe`, `flow_captions`)
+
+When assembling the final audio/video mix locally through the `flow` MCP server (0 credits, local FFmpeg + whisper.cpp):
+- **`flow_assemble`**: Joins rendered shot clips into a single MP4, layers `music` and `voiceover` (or line-by-line `voice_lines` placed at exact timestamps), ducks/controls the clips' own sound separately from narration, and applies `trims` windows (`{from, to}`) to execute clean J-cuts/L-cuts and trim dead air.
+- **`flow_transcribe`**: Extracts word-level start/end times to align `voice_lines`, `trims`, and captions accurately.
+- **`flow_captions`**: Burns styled spoken-word captions into wide or vertical MP4s (and saves an `.srt` file) locally at 0 credits.

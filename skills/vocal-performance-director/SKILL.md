@@ -84,3 +84,11 @@ For manual testing, prompt copy-pasting, or audio engineering review:
 - **Direct Gemini TTS Flash Prompt**:
   > "Deliver in an urgent, intimate whisper matching @Barnaby_Voice. Inhale sharply before speaking. Keep tone hushed and secretive. Emphasize the word 'BROKEN' with downward pitch and slight vocal break, trailing into an exhale. Stability: 0.35. Rate: 0.85x."
 ```
+
+---
+
+## 4. Google Flow MCP Narration & Word Timing (`flow_narrate` & `flow_transcribe`)
+
+When generating free narration or measuring exact timing through the `flow` MCP server:
+- **`flow_narrate`**: Generates free narration audio of any length using `kokoro` (local, 28 voices + `speed`) or `gemini` (Google AI Studio TTS with a `style` performance note, falling back to Kokoro if the daily limit is reached).
+- **`flow_transcribe`**: Runs local `whisper.cpp` (0 credits) on any audio or video file to return word-level start/end timestamps—use these exact timestamps for $\le 10\text{s}$ micro-shot budgeting and `flow_assemble` `voice_lines` / `trims`.

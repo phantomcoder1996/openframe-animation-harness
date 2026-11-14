@@ -59,3 +59,11 @@ This prompt is formatted for direct input into **Gemini TTS Voice Design / Eleve
 #### Baseline Reference Line:
 "The celestial gears have settled into place. If my calculations are even a fraction of a degree off, the entire sea wall will give way before twilight."
 ```
+
+---
+
+## 4. Google Flow MCP Voice Discovery (`flow_voices` & `flow_character`)
+
+When using the `flow` MCP server:
+- Call `flow_voices` to list available local **Kokoro** voices (28 English voices, free, offline) and **Google AI Studio** voices, and to check whether the Kokoro model or Google key is configured.
+- When registering a cast member via `flow_character`, Flow also binds a stock voice to that character alongside their visual portrait.

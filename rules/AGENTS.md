@@ -114,3 +114,24 @@ python3 .agents/tools/studio_toolkit/cli.py rag-context-pack --db ./movie_memory
 # 6. Link actual rendered images (Frame 0, Frame N, Asset Sheets) or videos to the RAG DB
 python3 .agents/tools/studio_toolkit/cli.py db-link-media --db ./movie_memory.db --shot-id SCENE_08_SHOT_01 --start-frame assets/keyframes/SCENE_08_SHOT_01_frame_0.png --end-frame assets/keyframes/SCENE_08_SHOT_01_frame_N.png --video assets/videos/SCENE_08_SHOT_01_veo.mp4
 ```
+
+---
+
+## 6. Google Flow MCP Server Integration (`flow_*`)
+
+When the **`flow` MCP server** (`flow-mcp`) is connected, agents can execute generation, narration, and assembly directly inside Google Flow (using Flow's own credits and local FFmpeg/Kokoro/whisper.cpp) instead of stopping at text prompts:
+
+- **Session & Credit Guardrails (`production_supervisor`)**:
+  1. Always call `flow_status` first to verify sign-in, open project, plan, and remaining credits (use `flow_new_project` when starting a new film).
+  2. Check `flow_assets` and `flow_characters` before generating to avoid duplicating existing assets.
+  3. Set `max_credits` on paid video calls (`flow_generate`), poll async jobs with `flow_wait` until `finished: true`, and use `flow_download` if media finished in Flow without arriving on disk—never regenerate and pay twice.
+- **0-Credit Stills & Characters (`art_director`, `keyframe_artist`)**:
+  - `flow_character` / `flow_character_edit` / `flow_characters` for reusable cast members (`asset:<name>`).
+  - `flow_generate` (image mode) or `flow_agent_images` (parallel batch with `references` + `scene_references`) for turnaround sheets, location plates, prop sheets, and `Frame 0` / `Frame N` keyframes at 0 credits.
+- **Video Generation & Continuity (`cinematographer`)**:
+  - `flow_techniques` for 39 built-in camera/transition presets; `flow_generate` for `Veo 3.1` (`first_frame` + `last_frame`) or `Gemini Omni` (`reference_images`).
+  - **Composer Constraint**: Flow's composer accepts **either** `first_frame`/`last_frame` **or** `reference_images`, never both. When a shot needs a start frame (or prior clip continuation) **and** a locked character together, use `flow_continue` (drives Flow's agent mode). Use `flow_edit` for video-to-video relighting/restyle.
+- **Narration, Timing & Assembly (`voice_director`, `sound_designer`, `production_packager`)**:
+  - `flow_voices` and `flow_narrate` (free local Kokoro or Google AI Studio voices) + `flow_transcribe` (word-level timestamps).
+  - `flow_assemble` (join clips with `music`, `voiceover`/`voice_lines`, `trims` for J/L-cuts) and `flow_captions` (burn subtitles + `.srt`).
+  - Link all rendered outputs from `~/flow-mcp-out/<project>/` into `movie_memory.db` via `cli.py db-link-media`.

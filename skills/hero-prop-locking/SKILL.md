@@ -58,3 +58,12 @@ SPECIFICATIONS & MATERIALS:
 RENDER:
 Pristine stylized 3D render, studio product lighting, razor-sharp focus across all panels, zero hands or characters, zero text labels, zero watermarks.
 ```
+
+---
+
+## 5. Google Flow MCP Integration (`flow_*`, 0 Credits)
+
+When the `flow` MCP server is available:
+1. **Check Existing Props**: Run `flow_assets` to see if the prop sheet already exists (`asset:<title>`).
+2. **Render 4-View Prop Sheet**: Call `flow_generate` (image mode, 0 credits) or `flow_agent_images` (batching inert/active state sheets at 0 credits) and wait with `flow_wait`.
+3. **Attach as Reference**: Pass the prop's `asset:<title>` in `references` / `scene_references` (`flow_agent_images`) or `reference_images` (`flow_generate`) during keyframe and video generation.

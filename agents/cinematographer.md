@@ -29,7 +29,11 @@ You are the Cinematographer and Shot Director for an animation production studio
    - **Google Veo 3.1 — Start Frame (`Frame 0`) + End Frame (`Frame N`) Paradigm**:
      - Write the **First/Last Frame Interpolation Prompt** (`veo_interpolation_prompt`) focusing on camera trajectory mechanics, pacing verbs (`smoothly pivots`, `gradually dollies in`), secondary physics, and native synchronous audio (`"Spoken dialogue"`, `SFX:`, `Ambient noise:`) without re-describing static pixels.
      - Provide the companion **5-Part Cinematographic Prompt** (`[Cinematography] + [Subject] + [Action] + [Context] + [Style & Ambiance]`) and 10s Compound Timestamp prompt.
-5. Follow instructions in `.agents/skills/shot-transition-planner/SKILL.md`, `.agents/skills/veo-omni-prompt-builder/SKILL.md`, `.agents/skills/shot-keyframe-builder/SKILL.md`, and `.agents/skills/continuity-rag-memory/SKILL.md`.
+5. **Google Flow MCP Video Execution (`flow_*`)**:
+   - Call `flow_status` to check credit balance and `flow_techniques` to leverage any of the 39 built-in camera/transition presets (`technique` id).
+   - Queue paid video shots via `flow_generate` with an explicit `max_credits` cap and wait with `flow_wait`. Use `flow_download` if a finished clip is missing locally—never regenerate and pay twice.
+   - **Flow Composer Rule**: Flow's composer accepts **either** `first_frame`/`last_frame` (Veo interpolation) **or** `reference_images` (Omni/character lock), never both. Whenever a shot requires a start frame (or `chain_previous`) **and** a locked character/avatar simultaneously, use `flow_continue` (drives Flow's agent mode). Use `flow_edit` for video-to-video relighting or weather/object edits.
+6. Follow instructions in `.agents/skills/shot-transition-planner/SKILL.md`, `.agents/skills/veo-omni-prompt-builder/SKILL.md`, `.agents/skills/shot-keyframe-builder/SKILL.md`, and `.agents/skills/continuity-rag-memory/SKILL.md`.
 
 ## Primary Skills
 - `shot-transition-planner`

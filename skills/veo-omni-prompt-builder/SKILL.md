@@ -85,3 +85,15 @@ Reference lock — Interpolate strictly along a physically plausible trajectory 
 ### B. Companion Mode: 5-Part Cinematographic Prompt (`generation_prompt`)
 For Ingredients-to-Video or text-led pre-visualization, front-load optical specifications within the first 15 words:
 $$\text{Veo 3.1 5-Part Prompt} = [\text{Cinematography}] + [\text{Subject}] + [\text{Action}] + [\text{Context}] + [\text{Style \& Ambiance + Audio}]$$
+
+---
+
+## 4. Google Flow MCP Execution (`flow_*`)
+
+When executing video generation through the `flow` MCP server:
+1. **Pre-Flight Check**: Call `flow_status` to confirm session sign-in, active project, and credit balance. Call `flow_techniques` if you want to append one of Flow's 39 preset camera/transition `technique` IDs.
+2. **Credit Cap & Polling**: Queue clips via `flow_generate` with an explicit `max_credits` cap (default 25) and poll with `flow_wait` until `finished: true`. If a clip completes in Flow without downloading locally, call `flow_download` (free)—**never** regenerate and pay twice.
+3. **Composer Constraint (`first_frame` vs `reference_images`)**:
+   - Flow's composer accepts **either** `first_frame` / `last_frame` (Veo `Frame 0` $\to$ `Frame N` interpolation, or `chain_previous`) **or** `reference_images` (Omni / locked character & environment), **never both**.
+   - Whenever a shot needs a start frame (or continuation from a prior clip's last frame) **and** a locked character/avatar together, call `flow_continue` instead (which drives Flow's agent mode and supports both).
+4. **Video-to-Video Restyle**: Use `flow_edit` to relight, change weather, or remove objects from an existing Flow video clip.

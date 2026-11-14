@@ -56,3 +56,13 @@ Uniform neutral studio key lighting, soft even fill, zero harsh shadows. Neutral
 ## 4. World-State Timeline & Wardrobe Variations
 
 When a character undergoes a physical change (wardrobe change, injury, aging, or disguises), **do not describe it inline in a random shot**. Generate a dedicated **Variation Sheet** keyed to that appearance state (e.g. `@Barnaby_StealthSuit`) and record the state change in `world_state_timeline.json`.
+
+---
+
+## 5. Google Flow MCP Integration (`flow_*`, 0 Credits)
+
+When the `flow` MCP server is available:
+1. **Check Existing Cast**: Call `flow_characters` and `flow_assets` before creating a duplicate character.
+2. **Create Reusable Flow Character**: Call `flow_character` with the character's visual description or rendered turnaround image. Flow creates a reusable cast member referenceable as `asset:<name>`.
+3. **In-Place Restyling**: Use `flow_character_edit` (with `look`) to restyle an existing character's portrait for free while preserving their name, personality, and voice across all referencing scenes.
+4. **Render 4-View Sheet**: Use `flow_generate` (image mode, 0 credits) or `flow_agent_images` to render the `#808080` turnaround sheet, poll with `flow_wait`, and link the downloaded file into `movie_memory.db`.

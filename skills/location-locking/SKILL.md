@@ -59,3 +59,12 @@ Pristine stylized 3D environment render, volumetric light shafts with floating d
 ```
 An official animation production environment concept sheet, widescreen format. Multiple views of [LOCATION NAME], including a wide establishing shot, reverse entrance angle, and detailed workbench close-ups. Day and twilight lighting color script callouts. Stylized 3D CGI aesthetic, bold structural linework, rich painterly textures, architectural annotations, clean production art layout on a neutral grey background.
 ```
+
+---
+
+## 5. Google Flow MCP Integration (`flow_*`, 0 Credits)
+
+When the `flow` MCP server is available:
+1. **Check Existing Plates**: Run `flow_assets` to verify whether the location plate is already registered in the open Flow project (`asset:<title>`).
+2. **Render Empty Master Plate**: Call `flow_generate` (image mode, 0 credits) or `flow_agent_images` (for batching multiple location/angle plates at 0 credits) and poll with `flow_wait`.
+3. **Link to Continuity RAG**: Register the downloaded plate path from `~/flow-mcp-out/<project>/` in `movie_memory.db` (`cli.py db-link-media`) so downstream `Frame 0` / Omni shots reference the exact `asset:<title>`.

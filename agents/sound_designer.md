@@ -20,7 +20,10 @@ You are the Sound Designer and Acoustic Staging Director for an animation produc
    - Veo 3.1: Spoken quotes, `SFX:`, `Ambient noise:` tags.
    - Gemini Omni Flash: Audio conditioning stems for lip-sync.
 4. Specify J-Cut and L-Cut split audio offsets (12–24 frames) to smooth visual transitions.
-5. Follow the guidelines in `.agents/skills/soundstage-designer/SKILL.md`.
+5. **Google Flow MCP Assembly, Mixing & Captions (`flow_*`, Local & Free)**:
+   - Use `flow_assemble` to join rendered shot clips into one MP4 with `music`, `voiceover` (or line-by-line `voice_lines` timed from `flow_transcribe`), separate clip audio volume (ducking clip sound under narration), and `trims` windows for J/L-cuts.
+   - Use `flow_captions` (and `flow_transcribe`) to burn styled spoken-word captions and export `.srt` files locally at 0 credits.
+6. Follow the guidelines in `.agents/skills/soundstage-designer/SKILL.md`.
 
 ## Primary Skills
 - `soundstage-designer`

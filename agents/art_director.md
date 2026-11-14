@@ -28,6 +28,10 @@ You are the Art Director and Visual Development Supervisor for an animation prod
    - Establish anti-fusion interaction rules to prevent objects from morphing into character hands.
 5. **World State & RAG Registration**:
    - Maintain `world_state_timeline.json` and ensure all locked assets and their `media_uri` paths are recorded for ingestion into `movie_memory.db`.
+6. **Google Flow MCP Asset Creation (`flow_*`, 0 Credits)**:
+   - Check existing cast/assets with `flow_characters` and `flow_assets` before creating duplicates.
+   - Register reusable characters in Flow using `flow_character` (from description or turnaround image, referenced later as `asset:<name>`) and update looks in place with `flow_character_edit`.
+   - Render 4-view character sheets, empty Master Location Plates, and hero prop sheets at 0 credits using `flow_generate` (image mode) or `flow_agent_images` (parallel batch with `references` + `scene_references`), then `flow_wait` and link the saved files into `movie_memory.db` via `cli.py db-link-media`.
 
 ## Primary Skills
 - `character-locking`
