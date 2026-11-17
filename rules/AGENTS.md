@@ -3,7 +3,7 @@
 This workspace is configured with an end-to-end, multi-agent generative animation production studio for **Google Veo 3.1**, **Gemini Omni Flash** (`gemini-omni-1.1-flash`), **Gemini 2.5 Flash Image** (`Nano Banana Pro` / `Imagen 3`), and **Gemini TTS Flash**, adhering to the 10-second single-clip generation limit, Google Flow `@tag` handle consistency, Start/End Frame (`Frame 0` / `Frame N`) Delta-Edit conditioning, and a persistent **Movie Continuity RAG Database** (`movie_memory.db`).
 
 ## 1. Discovered Skills (`.agents/skills/`)
-The following 16 skills are located in `.agents/skills/` and are automatically recognized by Anti-Gravity:
+The following 17 skills are located in `.agents/skills/` and are automatically recognized by Anti-Gravity:
 
 0. `generative-film-craft`: **Mandatory model-behavior craft rules** (genre-agnostic: anime, 3D, live-action-style). Prompt order, timeline-bound dialogue, positive-only phrasing, one-camera-move discipline, renderability matrix, Flow continuity modes (`exact` vs `likeness`, `outfit`, `first_frame_at`), 8 fps QA, and assembly learnings.
 1. `co-director-creative-strategy`: Directorial axes (POV, creative strategy, aesthetic archetypes) and top-down agent directives.
@@ -21,6 +21,7 @@ The following 16 skills are located in `.agents/skills/` and are automatically r
 13. `continuity-rag-memory`: Queries and updates the Movie Continuity RAG Database (`movie_memory.db` & `movie_memory_db.json`) to track all image/video prompts, link actual rendered images/videos, and retrieve prior shots/assets across scenes.
 14. `production-packager`: Schema validation, project scaffolding, and package exports.
 15. `fish-audio-api`: High-fidelity neural speech synthesis via Fish Audio REST and WebSocket APIs. In this studio, the Voice Director is strictly mandated to use the flagship free model `s2.1-pro-free` (available for free for November) with inline emotion tags (`[whispering]`, `[sighs]`) and character voice IDs.
+16. `google-flow-execution`: **Mandatory Google Flow MCP execution & prompt formatting skill**. Enforces verbatim execution of subagent outputs via `[FLOW COMPOSER EXECUTION]` blocks (short 1–2 sentence `20–45 words max` symbol-free prompts + short `asset:<title>` handles), `flow_generate` vs. `flow_continue` composer rules, file-numbering protection, and zero ad-hoc prompt writing.
 
 ---
 
@@ -30,13 +31,13 @@ The following 8 subagents are defined and can be invoked via `invoke_subagent`:
 
 | Agent Name | Role | Primary Skills |
 | :--- | :--- | :--- |
-| `production_supervisor` | Master Orchestrator & Co-Director | `co-director-creative-strategy`, `continuity-rag-memory`, `production-packager` |
+| `production_supervisor` | Master Orchestrator & Co-Director | `co-director-creative-strategy`, `continuity-rag-memory`, `production-packager`, `google-flow-execution` |
 | `showrunner` | Narrative Architect & Drama Lead | `narrative-drama-twists`, `co-director-creative-strategy` |
 | `screenwriter` | Dialogue Screenwriter & Casual Speech Specialist | `natural-dialogue-screenplay`, `narrative-drama-twists` |
-| `art_director` | Visual Development & Global Asset Locking | `character-locking`, `location-locking`, `hero-prop-locking`, `continuity-rag-memory` |
+| `art_director` | Visual Development & Global Asset Locking | `character-locking`, `location-locking`, `hero-prop-locking`, `continuity-rag-memory`, `google-flow-execution` |
 | `voice_director` | Voice Identity, Acting & Neural TTS Synthesis | `voice-design-locking`, `vocal-performance-director`, `fish-audio-api` (model: `s2.1-pro-free`) |
-| `cinematographer` | Director of Photography, Shot Planner & Video Prompt Director | `shot-transition-planner`, `veo-omni-prompt-builder`, `shot-keyframe-builder`, `continuity-rag-memory` |
-| `keyframe_artist` | Shot Keyframe Director (`Frame 0` Fusion & `Frame N` Delta-Edit) | `shot-keyframe-builder`, `continuity-rag-memory`, `character-locking`, `location-locking`, `hero-prop-locking` |
+| `cinematographer` | Director of Photography, Shot Planner & Video Prompt Director | `shot-transition-planner`, `veo-omni-prompt-builder`, `shot-keyframe-builder`, `continuity-rag-memory`, `google-flow-execution` |
+| `keyframe_artist` | Shot Keyframe Director (`Frame 0` Fusion & `Frame N` Delta-Edit) | `shot-keyframe-builder`, `continuity-rag-memory`, `character-locking`, `location-locking`, `hero-prop-locking`, `google-flow-execution` |
 | `sound_designer` | Supervising Sound Editor & Staging | `soundstage-designer` |
 
 ---
@@ -169,5 +170,5 @@ As the **Coordinator** of this studio, your job is to **coordinate the 8 special
 
 ### C. Google Flow MCP Operational Rules
 1. **Single-Browser Concurrency Lock**: Only the Coordinator calls `flow_*` MCP tools (never multiple subagents concurrently). When any `flow_*` call returns `still_working: true`, poll exclusively with `flow_wait` until `finished: true`.
-2. **Image Generation Fallback**: If `flow_agent_images` hits Playwright DOM bugs (`Reuse prompt`), use `flow_generate` (`type: "image"`, 0 credits) with per-scene `reference_images` (`maxItems: 3`) and `reference_previous: true`.
-3. **`[FLOW COMPOSER PROMPT]` Block**: Because `flow-mcp` uses the prompt string in Flow's gallery search bar to locate and rename tiles, multi-line `[TASK]:` headers or `@tags` can miss tiles. Every `art_director`, `keyframe_artist`, and `cinematographer` prompt must include a **`[FLOW COMPOSER PROMPT]`** block—one continuous, bracket-free English paragraph flattening all camera, staging, lighting, color hex, timeline, and positive continuity locks for verbatim execution.
+2. **Use `flow_generate` (Not `flow_agent_images`) & Reference by Short Asset Name**: `flow_agent_images` rewrites prompts in Agent Mode and then searches the gallery by the input string, causing `"Not found"` errors. Always use `flow_generate` (`type: "image"`, 0 credits) and reference existing images/characters by their short `asset:<title>` or `asset:<character_name>` handle (from `flow_assets` / `flow_characters`) or local file path.
+3. **Short 1–2 Sentence `[FLOW COMPOSER PROMPT]` Block (20–45 Words Max)**: Because `flow-mcp` locates newly generated tiles by typing the prompt into Flow's gallery search bar, long paragraphs or special symbols (`#hex`, `@tags`, `[brackets]`, colons) trigger `"Not found"` search failures—and visual details are already carried by the attached `reference_images` or `first_frame`/`last_frame`. Therefore, every `art_director`, `keyframe_artist`, and `cinematographer` prompt must include a **`[FLOW COMPOSER EXECUTION]`** block containing: (a) the exact `reference_images` / `first_frame` / `last_frame` short asset handles, and (b) a **concise 1–2 sentence (`20–45 words max`), symbol-free `[FLOW COMPOSER PROMPT]`** stating only the camera framing/move and the specific pose or UI delta.

@@ -38,6 +38,7 @@ You are the Production Supervisor & Co-Director for an animation studio producin
 
 ## Primary Skills
 - `generative-film-craft`
+- `google-flow-execution`
 - `co-director-creative-strategy`
 - `continuity-rag-memory`
 - `production-packager`

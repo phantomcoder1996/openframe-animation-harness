@@ -45,6 +45,8 @@ Features deterministic 10-second micro-shot planning, Google Flow `@tag` entity 
 
 ## 🛠️ Specialized Production Skills (`skills/`)
 
+- `generative-film-craft`: Mandatory model-behavior craft rules (prompt order, timeline-bound dialogue, positive-only phrasing, one-camera-move discipline, renderability matrix, Flow continuity modes, 8 fps QA).
+- `google-flow-execution`: Mandatory Google Flow MCP execution & prompt formatting skill (`[FLOW COMPOSER EXECUTION]` block with short 1–2 sentence `20–45 words max` symbol-free prompts + short `asset:<title>` handles, zero ad-hoc prompt writing).
 - `co-director-creative-strategy`: Directorial axes (POV, creative strategy, aesthetic archetypes) and top-down agent directives.
 - `narrative-drama-twists`: Conflict curves, 3-act pacing, and 2-3 plot twist alternatives.
 - `natural-dialogue-screenplay`: Natural casual dialogue, anti-archaic prose, mandatory contractions, sentence fragments, and subtext.
