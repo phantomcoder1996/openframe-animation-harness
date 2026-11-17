@@ -54,16 +54,27 @@ This skill transforms high-level story beats into grounded, authentic, naturalis
 
 ---
 
+### Rule 6: Write Dialogue the Video Model Can Perform
+Generated video is acted by a model that reads the line literally. That shapes how you write:
+- **Every line needs a visible partner.** The model never infers picture from dialogue. If a line implies something visual (*"Downhill!"*, *"Their car just pulled in"*, *"It's on fire"*), write that visual into the action line **at the same moment**, or rewrite the line so it doesn't depend on an unseen image.
+- **State speech/action order.** Real people often speak *then* act, or act *while* speaking. The model defaults to acting first. Mark the order explicitly in the action line: *(says it with her hands still, then taps the lamp)*.
+- **Pair lines with renderable micro-actions.** Good: leaning in, looking away, setting a cup down, opening a door, a shrug. Avoid throwing, catching, passing objects between characters, or anything falling. Those break on screen (see `generative-film-craft`).
+- **Don't write what you don't want shown.** An action line like *"she doesn't touch her phone"* puts a phone in the shot. Describe what she *does* instead.
+- **One line, one beat.** A turn should fit inside a single ≤10 s clip together with its action. Split longer thoughts across a cut (reaction shot, reverse angle).
+
+---
+
 ## 2. Formatting Screenplay Beats for Animation Production
 
 Each dialogue beat in the screenplay must output:
 1. **Scene & Context Header**: Scene ID, location, time, and active emotional tension.
-2. **Action / Movement / Micro-Action**: Grounded physical actions that ground the speech in reality (fiddling with a lighter, looking away, checking a phone).
+2. **Action / Movement / Micro-Action**: Grounded, **renderable** physical actions that ground the speech in reality (looking away, setting something down, leaning on a doorframe). Each has a visible beginning and end.
 3. **Dialogue Block**:
    - Character name + Google Flow `@voice` handle.
-   - Parenthetical beat / intention (e.g., *(muttering, distracted)*, *(cutting in)*).
+   - Parenthetical beat / intention (e.g., *(muttering, distracted)*, *(cutting in)*), including the **order relative to the action** (*(says it, then turns away)*).
    - The spoken line adhering strictly to natural speech principles.
-4. **Estimated Word Count & Syllable Timing**: Keeping lines strictly under 25 words (roughly $\le 5$ seconds of spoken audio) to guarantee shot-transition compatibility.
+   - **Visual Partner** (if the line implies anything visible): the picture that must appear at the same moment.
+4. **Estimated Word Count & Syllable Timing**: Keeping lines strictly under 25 words (roughly $\le 5$ seconds of spoken audio) to guarantee shot-transition compatibility. These estimates become the **second-by-second timestamps** the cinematographer places inside the video prompt timeline.
 
 ---
 
@@ -85,17 +96,19 @@ ELENA (@voice_elena)
 Tariq. Tell me you found it.
 
 TARIQ (@voice_tariq)
-(tossing books aside, frustrated)
+(shoves one last book back onto the shelf, then turns to her, frustrated)
 Nothing. Two hours through these damn shelves, not a single trace.
 
 ELENA (@voice_elena)
-(stepping closer, lowering voice)
+(stepping closer, lowering voice; behind her, through the window, headlights sweep across the alley wall)
 We don't have two hours. Their car just pulled into the alley.
 ```
+
+> Note how the "car" line gets a **visual partner** (headlights through the window) and Tariq's action is a single finished motion (book shoved onto the shelf), not books flying through the air.
 
 ---
 
 ## 4. Integration with Downstream Agents
 - **`voice_director`**: Ingests these naturalistic lines to direct Gemini TTS Flash intonation, pitch shifts, stability, and word-level emphasis.
-- **`cinematographer`**: Pairs each conversational turn with Shot-Reverse-Shot micro-shots ($\le 10\text{s}$) and Cut-on-Action camera movements.
+- **`cinematographer`**: Pairs each conversational turn with Shot-Reverse-Shot micro-shots ($\le 10\text{s}$) and Cut-on-Action camera movements, placing each line **inside the video prompt timeline at its exact second** with its visual partner.
 - **`sound_designer`**: Places the dialogue into the `DX` dialogue stem, timed alongside room tone and foley.

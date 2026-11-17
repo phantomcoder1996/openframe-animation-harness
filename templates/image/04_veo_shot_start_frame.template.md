@@ -32,5 +32,5 @@
 - Practical / Prop Glow: {{practical_and_prop_light_at_t0}}
 
 [POSITIVE STYLE & ANTI-FUSION LOCKS]:
-{{visual_style_lock}}. Maintain crisp geometric boundary separation between hands, fingers, and {{prop_tags}}. Zero motion blur, razor-sharp focus on {{focal_target}}, zero text, zero watermarks.
+{{visual_style_lock}}. Maintain crisp geometric boundary separation between hands, fingers, and {{prop_tags}}. Crisp, still, razor-sharp focus on {{focal_target}}, anatomically correct hands, a clean unlabeled frame. Fixed-orientation props are shown in the exact orientation they keep for the whole shot (e.g. cap at the top).
 ```

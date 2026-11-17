@@ -3,8 +3,9 @@
 This workspace is configured with an end-to-end, multi-agent generative animation production studio for **Google Veo 3.1**, **Gemini Omni Flash** (`gemini-omni-1.1-flash`), **Gemini 2.5 Flash Image** (`Nano Banana Pro` / `Imagen 3`), and **Gemini TTS Flash**, adhering to the 10-second single-clip generation limit, Google Flow `@tag` handle consistency, Start/End Frame (`Frame 0` / `Frame N`) Delta-Edit conditioning, and a persistent **Movie Continuity RAG Database** (`movie_memory.db`).
 
 ## 1. Discovered Skills (`.agents/skills/`)
-The following 14 skills are located in `.agents/skills/` and are automatically recognized by Anti-Gravity:
+The following 16 skills are located in `.agents/skills/` and are automatically recognized by Anti-Gravity:
 
+0. `generative-film-craft`: **Mandatory model-behavior craft rules** (genre-agnostic: anime, 3D, live-action-style). Prompt order, timeline-bound dialogue, positive-only phrasing, one-camera-move discipline, renderability matrix, Flow continuity modes (`exact` vs `likeness`, `outfit`, `first_frame_at`), 8 fps QA, and assembly learnings.
 1. `co-director-creative-strategy`: Directorial axes (POV, creative strategy, aesthetic archetypes) and top-down agent directives.
 2. `narrative-drama-twists`: Conflict curves, 3-act pacing, and 2-3 plot twist alternatives.
 3. `natural-dialogue-screenplay`: Natural casual dialogue, anti-archaic prose, mandatory contractions, sentence fragments, interruptions, deflections, and authentic subtext.
@@ -121,17 +122,52 @@ python3 .agents/tools/studio_toolkit/cli.py db-link-media --db ./movie_memory.db
 
 When the **`flow` MCP server** (`flow-mcp`) is connected, agents can execute generation, narration, and assembly directly inside Google Flow (using Flow's own credits and local FFmpeg/Kokoro/whisper.cpp) instead of stopping at text prompts:
 
-- **Session & Credit Guardrails (`production_supervisor`)**:
+- **Session, Credit & QA Guardrails (`production_supervisor`)**:
   1. Always call `flow_status` first to verify sign-in, open project, plan, and remaining credits (use `flow_new_project` when starting a new film).
-  2. Check `flow_assets` and `flow_characters` before generating to avoid duplicating existing assets.
-  3. Set `max_credits` on paid video calls (`flow_generate`), poll async jobs with `flow_wait` until `finished: true`, and use `flow_download` if media finished in Flow without arriving on disk—never regenerate and pay twice.
+  2. Check `flow_assets` and `flow_characters` before generating to avoid duplicating existing assets. Create characters via `describe` (0-credit Nano Banana portrait), never by uploading photos of real-looking people (which can trigger video refusals).
+  3. **Free First, Paid Last**: Lock characters, locations, props, and keyframes as 0-credit stills first. Plan the whole sequence in one `flow_generate` call (`Omni 1.1 Flash` 360p/720p for drafts/transitions; `Veo 3.1` 8s Lite/Fast/Quality where needed), set `max_credits`, poll with `flow_wait` until `finished: true`, and use `flow_download` if media finished in Flow without arriving on disk—never regenerate and pay twice.
+  4. **Inspect at ~8 fps**: Review every clip frame by frame before sign-off (morphs happen mid-motion, not on thumbnails).
 - **0-Credit Stills & Characters (`art_director`, `keyframe_artist`)**:
-  - `flow_character` / `flow_character_edit` / `flow_characters` for reusable cast members (`asset:<name>`).
-  - `flow_generate` (image mode) or `flow_agent_images` (parallel batch with `references` + `scene_references`) for turnaround sheets, location plates, prop sheets, and `Frame 0` / `Frame N` keyframes at 0 credits.
+  - `flow_character` / `flow_character_edit` / `flow_characters` for reusable cast members (`asset:<name>`; pass `outfit` on scenes where a locked character changes clothes).
+  - `flow_generate` (image mode) or `flow_agent_images` (parallel batch with `references` + `scene_references`; `reference_previous: true` on sequential stills) for turnaround sheets, location plates, prop sheets, and `Frame 0` / `Frame N` keyframes at 0 credits.
 - **Video Generation & Continuity (`cinematographer`)**:
-  - `flow_techniques` for 39 built-in camera/transition presets; `flow_generate` for `Veo 3.1` (`first_frame` + `last_frame`) or `Gemini Omni` (`reference_images`).
-  - **Composer Constraint**: Flow's composer accepts **either** `first_frame`/`last_frame` **or** `reference_images`, never both. When a shot needs a start frame (or prior clip continuation) **and** a locked character together, use `flow_continue` (drives Flow's agent mode). Use `flow_edit` for video-to-video relighting/restyle.
+  - `flow_techniques` for 39 built-in camera/transition presets (use at most one per scene, no competing move in prose); `flow_generate` for `Veo 3.1` (`first_frame` + `last_frame`) or `Gemini Omni` (`reference_images`).
+  - **Composer Constraint**: Flow's composer accepts **either** `first_frame`/`last_frame` **or** `reference_images`, never both. When a shot needs a start frame (or `chain_previous`) **and** a locked character together, use `flow_continue` (`mode: "exact"` for invisible joins, `mode: "likeness"` when character likeness must be held across a cut; `first_frame_at` to trim trailing dead air). Re-anchor after 2–3 chained hops. Use `flow_edit` for video-to-video relighting/restyle.
 - **Narration, Timing & Assembly (`voice_director`, `sound_designer`, `production_packager`)**:
   - `flow_voices` and `flow_narrate` (free local Kokoro or Google AI Studio voices) + `flow_transcribe` (word-level timestamps).
-  - `flow_assemble` (join clips with `music`, `voiceover`/`voice_lines`, `trims` for J/L-cuts) and `flow_captions` (burn subtitles + `.srt`).
+  - `flow_assemble` (join clips with `music`, `voiceover`/`voice_lines`, `inserts`, `loudness`, `duck_music`, and `trims` for J/L-cuts and trimming `0.03–0.05s` AI audio overhang) and `flow_captions` (verify `flow_transcribe` names/splits with the user before burning subtitles + `.srt`).
   - Link all rendered outputs from `~/flow-mcp-out/<project>/` into `movie_memory.db` via `cli.py db-link-media`.
+
+---
+
+## 7. Master Orchestrator & Coordinator Execution Rules
+
+As the **Coordinator** of this studio, your job is to **coordinate the 8 specialized subagents and execute their exact saved outputs** in Google Flow (`flow_*`) and `movie_memory.db`—**never** bypass them or write ad-hoc prompts yourself.
+
+### A. The Iron Law: Never Bypass Subagent Outputs
+1. **Zero Ad-Hoc Prompt Writing**: Never invent, improvise, or rewrite image, video, voice, or sound prompts on the fly when calling `flow_generate`, `flow_character`, `flow_continue`, or TTS tools. Every prompt must come verbatim from the owning subagent's saved file in `<project>/prompts/`:
+   - Global Asset Plates (`@char_*`, `@loc_*`, `@prop_*`) → `art_director` (`01_art_director_asset_locks.md`)
+   - Voice DNA & TTS Synthesis (`@voice_*`) → `voice_director` (`02_voice_director_tts_prompts.md`)
+   - Per-Shot `Frame 0` & `Frame N` Keyframes → `keyframe_artist` (`03_keyframe_and_storyboard_prompts.md`)
+   - Per-Shot Video Prompts (`Omni 1.1 Flash` / `Veo 3.1`) → `cinematographer` (`04_cinematographer_video_prompts.md`)
+   - 4-Stem Soundstage, Foley, Score & J/L-Cuts → `sound_designer` (`05_soundstage_and_audio_cues.md`)
+2. **Route Fixes Back to the Owner**: If a shot needs a change or `flow-mcp` needs a cleaner prompt format, `send_message` to the owning subagent (`art_director`, `keyframe_artist`, or `cinematographer`), save its updated output to `<project>/prompts/`, and execute that exact updated prompt.
+3. **Save Before Executing**: Write every subagent's complete output to `<project>/prompts/` before calling any `flow_*` tool.
+
+### B. Stage-by-Stage Execution Pipeline (No Skipping Stages)
+1. **Stage 1 — Narrative & Script Lock (`production_supervisor` → `showrunner` → `screenwriter`)**: Lock the Creative Direction Tuple and duration-locked scripts ($\le 10.0\text{s}$ per micro-shot, adhering to `generative-film-craft`). Save scripts/`SERIES_BIBLE.md` and **pause for user approval**.
+2. **Stage 2 — Global Asset Locking (`art_director` → `flow_generate` image mode, 0 credits)**: Render and download Master Location Plates (`@loc_*`), Hero Prop Sheets (`@prop_*`), and Character Turnarounds (`@char_*`, or `flow_character` via `describe`—never real-person photos) to `<project>/assets/plates/`. Link in `movie_memory.db`.
+3. **Stage 3 — Per-Shot Keyframes (`keyframe_artist` → `flow_generate` image mode, 0 credits)**:
+   - **Pass 3A (`Frame 0`)**: Queue `Frame 0` using `keyframe_artist`'s Multi-Image Fusion prompt + Stage 2 `reference_images` (`maxItems: 3`).
+   - **Pass 3B (`Frame N`)**: Once `Frame 0` is downloaded, queue `Frame N` using `keyframe_artist`'s Delta-Edit prompt anchored directly on `reference_images: [frame_0_path]`.
+   - Save under `<project>/assets/keyframes/`, link via `cli.py db-link-media`, and **pause for user review**.
+4. **Stage 4 — Video Generation (`cinematographer` → `flow_generate` / `flow_continue`)**:
+   - **State the exact expected credit cost** before queuing paid video generation (`Omni 1.1 Flash` 360p/720p for drafts/transitions; `Veo 3.1` 8s Lite/Fast/Quality where needed).
+   - **Scene 1 Checkpoint**: Generate Scene 1 first (`first_frame: Frame 0`, `last_frame: Frame N`, or `Omni` + `reference_images`, or `flow_continue` when both start frame and character lock are needed), inspect **frame by frame at ~8 fps**, and **pause for user review** before queuing remaining scenes.
+5. **Stage 5 — Voice, Soundstage & Assembly (`voice_director` + `sound_designer` → `flow_assemble`)**:
+   - Synthesize voice tracks via Fish Audio (`s2.1-pro-free`) / `flow_narrate`, assemble with `flow_assemble` (`loudness`, `duck_music`, `inserts`, J/L-cut `trims`, and trimming `0.03–0.05s` AI audio overhang), run `flow_transcribe`, verify names/splits with the user, burn captions via `flow_captions`, and run `cli.py validate` / `db-ingest` / `db-link-media`.
+
+### C. Google Flow MCP Operational Rules
+1. **Single-Browser Concurrency Lock**: Only the Coordinator calls `flow_*` MCP tools (never multiple subagents concurrently). When any `flow_*` call returns `still_working: true`, poll exclusively with `flow_wait` until `finished: true`.
+2. **Image Generation Fallback**: If `flow_agent_images` hits Playwright DOM bugs (`Reuse prompt`), use `flow_generate` (`type: "image"`, 0 credits) with per-scene `reference_images` (`maxItems: 3`) and `reference_previous: true`.
+3. **`[FLOW COMPOSER PROMPT]` Block**: Because `flow-mcp` uses the prompt string in Flow's gallery search bar to locate and rename tiles, multi-line `[TASK]:` headers or `@tags` can miss tiles. Every `art_director`, `keyframe_artist`, and `cinematographer` prompt must include a **`[FLOW COMPOSER PROMPT]`** block—one continuous, bracket-free English paragraph flattening all camera, staging, lighting, color hex, timeline, and positive continuity locks for verbatim execution.

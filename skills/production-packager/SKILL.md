@@ -51,9 +51,10 @@ The validator verifies:
 2. **Google Flow Tag Hygiene**: Every registered character, location, and hero prop must possess a valid `@tag` handle starting with `@`.
 3. **Conditioning Integrity**: In shot manifests, every referenced asset handle must match an asset in `asset_registry.json`.
 4. **Engine-Specific Prompt Schema**:
-   - Veo 3.1 shots must implement the 5-part cinematographic formula (`[Cinematography] + [Subject]...`).
+   - Veo 3.1 shots must implement the ordered formula (`[Subject & Action] + [Shot & Camera]...`) or `veo_interpolation_prompt` with dialogue inside the timeline.
    - Gemini Omni Flash shots must include structured keys (`goal`, `input_roles`, `scene`, `motion`, `constraints`).
-5. **Transition Metadata**: Non-final shots must declare cut types (Cut-on-Action, Shot-Reverse-Shot, Motivated Cutaway) and audio offsets.
+   - All prompts must pass the `generative-film-craft` pre-flight checklist (positive-only phrasing, one camera move, renderable actions, dialogue in timeline).
+5. **Transition Metadata**: Non-final shots must declare cut types (`continuous_take` vs `deliberate_cut`, Cut-on-Action, Shot-Reverse-Shot, Motivated Cutaway) and audio offsets.
 
 ## 3. Package Export Execution
 
@@ -68,7 +69,8 @@ python -m tools.studio_toolkit.cli export project_master.json ./output_productio
 ## 4. Google Flow MCP Packaging & Media Sync (`flow_*`)
 
 When producing media through the `flow` MCP server:
-1. **Session & Asset Inventory**: Use `flow_status`, `flow_assets`, and `flow_characters` (or `flow_new_project` when starting fresh) to keep Flow project state aligned with `asset_registry.json`.
-2. **Download Without Paying Twice**: If a clip or still finished in Flow without landing locally, retrieve it via `flow_download` (free, including 1080p/2K upscales).
-3. **Final Assembly & Captions**: Stitch the validated shot sequence with `flow_assemble` and optionally burn subtitles / export `.srt` with `flow_captions`.
-4. **Link Output Media to RAG**: Register downloaded files from `~/flow-mcp-out/<project>/` into `movie_memory.db` using `cli.py db-link-media`.
+1. **Session & Asset Inventory (Free First, Paid Last)**: Call `flow_status` first, then `flow_assets` and `flow_characters` (or `flow_new_project` when starting fresh) to keep Flow project state aligned with `asset_registry.json`. Lock all characters, locations, props, and keyframes as 0-credit stills before spending video credits.
+2. **Batch Scene Planning & Download Without Paying Twice**: Send scenes together in one `flow_generate` call so `scene-01…N` numbering and `chain_previous` / `reference_previous` work cleanly. If a clip or still finished in Flow without landing locally, retrieve it via `flow_download` (free, including 1080p/2K upscales).
+3. **Frame-by-Frame QA Before Assembly**: Inspect every rendered video clip frame by frame at ~8 fps (glitches and morphs happen mid-motion, not on the first/last frame). Never sign off from thumbnails alone.
+4. **Final Assembly & Captions**: Stitch the validated shot sequence with `flow_assemble` (matching `loudness`, `duck_music`, B-roll `inserts`, and `trims` that prevent `0.03–0.05s` audio overhang). Transcribe with `flow_transcribe`, manually verify names and word splits with the user, and burn styled captions / export `.srt` with `flow_captions`.
+5. **Link Output Media to RAG**: Register downloaded files from `~/flow-mcp-out/<project>/` into `movie_memory.db` using `cli.py db-link-media`.

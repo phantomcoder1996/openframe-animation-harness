@@ -31,5 +31,5 @@ Architectural & Visual Style: {{visual_style_lock}}. {{architectural_materials_a
 - Hex Palette Benchmarks: {{surface_1_name}} ({{hex_1}}), {{surface_2_name}} ({{hex_2}}), {{surface_3_name}} ({{hex_3}}), {{accent_light_name}} ({{hex_4}}).
 
 [ATMOSPHERE & POSITIVE RENDER RULES]:
-{{volumetric_atmosphere_dust_motes_or_reflections}}. Razor-sharp architectural geometry across all planes, authentic material textures ({{key_textures}}), zero people, zero silhouettes, zero text labels, zero watermarks.
+{{volumetric_atmosphere_dust_motes_or_reflections}}. Razor-sharp architectural geometry across all planes, authentic material textures ({{key_textures}}), the space is completely empty and still, an unoccupied set, a clean unlabeled plate.
 ```

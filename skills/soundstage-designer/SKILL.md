@@ -74,6 +74,9 @@ Every scene requires four balanced acoustic stems:
 ## 4. Google Flow MCP Assembly, Mixing & Captions (`flow_assemble`, `flow_transcribe`, `flow_captions`)
 
 When assembling the final audio/video mix locally through the `flow` MCP server (0 credits, local FFmpeg + whisper.cpp):
-- **`flow_assemble`**: Joins rendered shot clips into a single MP4, layers `music` and `voiceover` (or line-by-line `voice_lines` placed at exact timestamps), ducks/controls the clips' own sound separately from narration, and applies `trims` windows (`{from, to}`) to execute clean J-cuts/L-cuts and trim dead air.
+- **`flow_assemble`**: Joins rendered shot clips into a single MP4, layers `music`, `voiceover` (or line-by-line `voice_lines` placed at exact timestamps), and B-roll `inserts` (such as hands-free prop/product demos).
+  - **Audio Overhang Prevention**: AI video clips often carry `0.03–0.05 s` of extra audio past the video stream—trim audio to match exact video duration so joins never hitch.
+  - **Loudness & Ducking**: Set a consistent `loudness` target and enable `duck_music` so the score ducks cleanly under speech and narration.
+  - **Surgical Edits via `trims`**: Apply `trims` windows (`{from, to}`) for J-cuts/L-cuts, to trim dead air at the end of a take (matching `first_frame_at` on the next clip), and to cut repeated or stumbled lines in quiet gaps by listing the same clip twice with separate trim windows.
 - **`flow_transcribe`**: Extracts word-level start/end times to align `voice_lines`, `trims`, and captions accurately.
-- **`flow_captions`**: Burns styled spoken-word captions into wide or vertical MP4s (and saves an `.srt` file) locally at 0 credits.
+- **`flow_captions`**: Never rely on the video model to burn in text. Transcribe the assembled film with `flow_transcribe`, **manually verify proper names and word splits with the director/user**, and burn styled spoken-word captions into wide or vertical MP4s (plus export `.srt`) locally at 0 credits.

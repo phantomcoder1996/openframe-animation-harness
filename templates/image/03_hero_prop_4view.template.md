@@ -15,7 +15,7 @@ Prop reference sheet — four views on a flat neutral studio grey background (#8
 [VIEW 3 — SIDE PROFILE]: 90-degree side profile view showing exact thickness, bevels, hinges, or mounting hardware.
 [VIEW 4 — MACRO SURFACE & STATE DETAIL]: Extreme macro close-up focusing on material textures, micro-scratches, and the distinction between Inert State ({{inert_state_brief}}) and Active State ({{active_state_brief}}).
 
-Lighting & presentation: Clean neutral studio product lighting — soft key upper left, even fill right. Consistent scale, proportions, and materials across all four panels. Zero hands, zero characters, zero background environment, zero text labels, zero watermarks.
+Lighting & presentation: Clean neutral studio product lighting — soft key upper left, even fill right. Consistent scale, proportions, and materials across all four panels. The prop stands alone on the plain backdrop, presented as an unlabeled, clean product reference.
 
 PROP DNA ({{prop_name}} — Google Flow Tag: {{flow_tag}} | Classification: {{prop_classification}}):
 {{visual_style_lock}}. Physical form & scale: {{exact_dimensions_and_silhouette}}. Primary materials & hex colors: {{casing_surface_textures_and_hex_codes}}.

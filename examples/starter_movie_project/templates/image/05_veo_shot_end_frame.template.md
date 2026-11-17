@@ -31,5 +31,5 @@ Modify only the character posture, facial expression, and prop state to their re
 {{lighting_shift_delta_description}}
 
 [POSITIVE CONTINUITY LOCK]:
-{{visual_style_lock}}. Outside the specified camera, pose, and lighting deltas above, preserve pixel-accurate architectural and character continuity with {{shot_id}}_Frame_0. Zero text, zero watermarks, zero extra limbs.
+{{visual_style_lock}}. Outside the specified camera, pose, and lighting deltas above, preserve pixel-accurate architectural and character continuity with {{shot_id}}_Frame_0. Anatomically correct hands and limbs, a clean unlabeled frame.
 ```

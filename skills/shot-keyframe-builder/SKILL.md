@@ -32,7 +32,7 @@ Use this exact structure when prompting `Frame 0`:
 [CAMERA & OPTICS]: <Shot Size>, <Focal Length> lens equivalent, <Camera Angle>, <Depth of Field>, 180-degree stage axis compliant (<Screen Direction>).
 [STAGING & INITIAL POSE AT t=0.0s]: <Detailed physical staging, character posture, gaze vector, hand-prop contact state, and spatial coordinates at the exact start of the shot>.
 [LIGHTING & PALETTE]: <Primary Key Light vector>, <Secondary Fill Light vector>, <Practical lights>, <Hex color benchmarks>.
-[POSITIVE CONTINUITY & ANTI-FUSION LOCKS]: <Style Lock>. Maintain crisp geometric separation between character hands and held props. Zero text labels, zero watermarks, zero extra limbs.
+[POSITIVE CONTINUITY & ANTI-FUSION LOCKS]: <Style Lock>. Maintain crisp geometric separation between character hands and held props. Anatomically correct hands and limbs; fixed-orientation props shown in the orientation they keep for the whole shot; a clean unlabeled frame.
 ```
 
 ---
@@ -59,12 +59,30 @@ Before drafting `Frame 0` for Shot $K$, check the **Movie Continuity RAG Databas
 1. **Direct Continuation / Continuous Camera Arc**: Reference `Shot K-1`'s `Frame N` (`end_frame_image_uri`) directly as the baseline anchor for `Shot K`'s `Frame 0`.
 2. **Cut-on-Action (e.g., Medium Reach $\to$ Macro Hand Insert)**: Anchor `Shot K`'s `Frame 0` on the exact limb angle, lighting direction, and prop state established in `Shot K-1`'s `Frame N`, starting `Shot K` with the hand already closed around the prop to prevent finger-object fusion.
 3. **Recurring Camera Setup (Shot-Reverse-Shot)**: When alternating between Character A (`Shot K`) and Character B (`Shot K+1`) and returning to Character A (`Shot K+2`), retrieve `Shot K`'s `Frame N` from the RAG database as the spatial/lighting baseline for `Shot K+2`'s `Frame 0`.
+4. **Re-Anchor Long Chains**: Video last-frames soften over ~10 s and can carry a ghosted watermark. After 2–3 consecutive continuation hops, build `Frame 0` from the clean locked references (Multi-Image Fusion) instead of from an extracted video frame, and place a deliberate cut there.
+5. **Dead-Air Endings**: If the prior clip ends with idle time, extract its continuation frame at the moment speech/action ends (`first_frame_at`), and note the matching trim for the editor.
 
 ---
 
-## 5. Google Flow MCP Integration (`flow_*`, 0 Credits)
+## 5. Keyframe Rules That Prevent Video Failures
+
+Keyframes are the video model's contract. Anything ambiguous in the still becomes a morph in the clip (see `generative-film-craft`):
+
+1. **One-Move Pair**: The `Frame 0` → `Frame N` delta must be reachable with **one** camera move and **one** subject action. Two moves or a location change means two shots.
+2. **Still ↔ Video Parity**: Every physical detail the video prompt depends on must already be true in the still, and stated identically in both prompts: opaque (not clear) straws/cups, the prop's orientation ("cap at the top"), which hand holds what, and wardrobe after an `outfit` change.
+3. **Fixed Orientation for Rigid Props**: Bottles, phones, books, blades, and wands keep the same orientation in `Frame 0` and `Frame N`. Never design a pair that requires the object to flip end-over-end.
+4. **Describe the Camera Positively**: Exclude unwanted elements by describing the setup, e.g. *"a fixed camera at her eye level, about 70 cm away"*, not *"she isn't holding the phone"*.
+5. **Face in Frame**: The acting character's face stays visible in both frames unless the shot is a deliberate insert.
+6. **Renderable End-States**: `Frame N` shows the action *completed* (door shut, switch off, cup set down), not mid-throw, mid-fall, or mid-handoff.
+
+---
+
+## 6. Google Flow MCP Integration (`flow_*`, 0 Credits)
 
 Stills cost **0 credits** in Google Flow—lock every `Frame 0` and `Frame N` visually before spending any video credits:
 1. **Batch `Frame 0` Stills**: Use `flow_agent_images` with `references` (attaching locked `@char_*`, `@loc_*`, `@prop_*` assets from `flow_assets` / `flow_characters`) and `scene_references` to render up to 50 on-model `Frame 0` keyframes in parallel at 0 credits, or `flow_generate` (image mode) for single frames.
 2. **Delta-Edit `Frame N` Stills**: Generate `Frame N` anchored on `Frame 0`'s Flow asset (`asset:<Frame_0_title>`) via `flow_generate` (image mode) or `flow_agent_images` so background geometry and lighting stay immutable.
 3. **Wait & Link**: Always poll with `flow_wait` until `finished: true`, verify titles with `flow_assets`, and link both `Frame 0` and `Frame N` paths into `movie_memory.db` (`cli.py db-link-media`).
+4. **Inherit a Still's Look**: For sequential stills (storyboards, keyframe series), set `reference_previous: true` on scene *N* to pass scene *N−1*'s finished image as a reference and inherit its drawing, lighting, and palette.
+5. **Wardrobe Changes on Locked Cast**: When `asset:<name>` triggers `CHARACTER LOCK` but the character is wearing something new, pass `outfit: "..."` so face/hair/build stay locked while clothing changes.
+6. **Iterate While Free**: Fix composition, wardrobe, prop orientation, and lighting at the still stage. Video credits are spent only on approved keyframe pairs.

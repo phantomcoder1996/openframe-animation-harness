@@ -50,19 +50,29 @@ SUBJECT: [Detailed Character Name]
 [Distinctive Visual Anchors: e.g. Oversized round brass-framed flight goggles resting high on the forehead with tinted cyan lenses and a distressed dark brown leather strap.]
 
 LIGHTING & RENDER:
-Uniform neutral studio key lighting, soft even fill, zero harsh shadows. Neutral relaxed expression, mouth closed, hands resting at sides. Pristine stylized 3D animation aesthetic with soft subsurface scattering, clean sharp silhouettes, no perspective fish-eye distortion, no text labels, no watermarks, no background clutter.
+Uniform neutral studio key lighting, soft even fill, soft gentle shadows. Neutral relaxed expression, mouth closed, hands resting at sides. [PROJECT STYLE LOCK, e.g. stylized 3D with soft subsurface scattering | anime cel-shading with clean line art | photoreal 50mm portrait photography], clean sharp silhouettes, orthographic-feeling flat perspective, plain uncluttered backdrop, a clean unlabeled reference sheet.
 ```
 
 ## 4. World-State Timeline & Wardrobe Variations
 
 When a character undergoes a physical change (wardrobe change, injury, aging, or disguises), **do not describe it inline in a random shot**. Generate a dedicated **Variation Sheet** keyed to that appearance state (e.g. `@Barnaby_StealthSuit`) and record the state change in `world_state_timeline.json`.
 
+- **In Google Flow**, a saved cast member referenced as `asset:<name>` triggers `CHARACTER LOCK`, which pins face, hair, build, proportions, rendering style, **and the saved wardrobe**. For a wardrobe change, pass `outfit: "<new wardrobe description>"` on that scene so the lock keeps identity while replacing the clothing. Otherwise the lock fights your prompt.
+
+## 5. Identity Rules for Video Prompts
+
+1. **Repeat the full DNA in every prompt.** Separate generations share no memory. Restate face, hair, wardrobe, and distinctive anchors in every keyframe and video prompt, even with the reference attached.
+2. **Design from description, not real-person photos.** Create cast with `flow_character` + `describe` (a free Nano Banana portrait) or from your own turnaround. Uploaded photos of real-looking people may work for stills, but Flow can refuse **every video** with them under its prominent-people policy. This applies to photoreal projects too: describe the person rather than uploading one.
+3. **Keep the face in frame** while the character performs an action. Identity drifts fastest when the face leaves and re-enters the frame.
+4. **Positive-only identity locks.** Write *"emerald-green eyes"*, never *"not blue eyes"*.
+5. **One consistent character per clip is safest.** For multi-character dialogue, prefer shot-reverse-shot coverage over long two-shots (see `shot-transition-planner`).
+
 ---
 
-## 5. Google Flow MCP Integration (`flow_*`, 0 Credits)
+## 6. Google Flow MCP Integration (`flow_*`, 0 Credits)
 
 When the `flow` MCP server is available:
 1. **Check Existing Cast**: Call `flow_characters` and `flow_assets` before creating a duplicate character.
-2. **Create Reusable Flow Character**: Call `flow_character` with the character's visual description or rendered turnaround image. Flow creates a reusable cast member referenceable as `asset:<name>`.
+2. **Create Reusable Flow Character**: Call `flow_character` with the character's visual description (`describe`, preferred) or your rendered turnaround image. Avoid uploading photos of real-looking people (video refusals). Flow creates a reusable cast member referenceable as `asset:<name>`.
 3. **In-Place Restyling**: Use `flow_character_edit` (with `look`) to restyle an existing character's portrait for free while preserving their name, personality, and voice across all referencing scenes.
 4. **Render 4-View Sheet**: Use `flow_generate` (image mode, 0 credits) or `flow_agent_images` to render the `#808080` turnaround sheet, poll with `flow_wait`, and link the downloaded file into `movie_memory.db`.

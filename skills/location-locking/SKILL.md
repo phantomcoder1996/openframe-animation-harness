@@ -16,6 +16,11 @@ Diffusion models routinely hallucinate non-existent doors, flip room orientation
 2. **Cardinal Spatial Anchors**: Every virtual set is assigned fixed cardinal boundaries (North, South, East, West) and permanent landmarks.
 3. **The 180-Degree Camera Zone**: All camera setups must remain strictly on one side of the line of action to prevent mirrored eye-lines and flipped background lighting.
 4. **Permanent Lighting Vectors**: The primary key illumination angle (e.g. 30-degree high-angle West light) and secondary fill (e.g. warm East hearth) must remain invariant across all scene shots.
+5. **One Continuous Location per Clip**: Each ≤10 s clip lives in one location. Light, weather, and time-of-day changes render well and make strong story beats. Jumping to a new place inside a clip does not.
+6. **Timestamped Location Changes Become Hard Cuts**: *"At 7 s the alley opens onto the seafront"* produces a jump cut at 7 s. For seamless travel within one take, describe the destination from the first second, without a timestamp (*"the lane levels out into a small morning market"*), and plan a separate plate for the destination if it recurs.
+7. **Restate the Location in Every Prompt**: Attach the plate **and** repeat the full location description. Generations share no memory.
+8. **Environment Changes Instead of Subject Turns**: In tracking shots, keep the subject moving straight and let the environment change around them. Asking a tracked subject to turn makes them slide sideways in frame.
+9. **Keep Plot-Critical Text Off the Set**: Legible in-world signage and screens render as garbled text. Keep plates unlettered and add any readable text in post. Only enable on-screen text when a sign is the point of the shot.
 
 ## 2. Google Flow `@tag` Convention for Locations
 
@@ -26,7 +31,7 @@ Diffusion models routinely hallucinate non-existent doors, flip room orientation
   `"...in the observatory @Clocktower_WideMaster near the arched window..."`
 - **Location Reference Lock**:
   ```
-  Reference lock — @Clocktower_WideMaster defines the immutable architectural geometry: do not alter furniture placement, timber ceiling rafters, brick textures, or window framing.
+  Reference lock — @Clocktower_WideMaster defines the immutable architectural geometry: preserve the exact furniture placement, timber ceiling rafters, brick textures, and window framing.
   ```
 
 ## 3. Master Location Plate Prompt Templates
@@ -52,7 +57,7 @@ LIGHTING VECTORS & PALETTE:
 - Palette Benchmarks: Aged terracotta brick (#8B4513), oiled mahogany wood (#4A2E18), burnished brass (#C5A059), twilight indigo sky (#1E22AA).
 
 RENDER:
-Pristine stylized 3D environment render, volumetric light shafts with floating dust motes, rich atmospheric depth, deep focus, sharp architectural edges, zero people, zero watermarks, zero text.
+Pristine stylized 3D environment render, volumetric light shafts with floating dust motes, rich atmospheric depth, deep focus, sharp architectural edges, a completely empty and unoccupied set, a clean unlabeled plate.
 ```
 
 ### B. Multi-Angle Concept Sheet Prompt (Google Flow / AI Concepting):

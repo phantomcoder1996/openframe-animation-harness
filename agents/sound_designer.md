@@ -21,9 +21,10 @@ You are the Sound Designer and Acoustic Staging Director for an animation produc
    - Gemini Omni Flash: Audio conditioning stems for lip-sync.
 4. Specify J-Cut and L-Cut split audio offsets (12–24 frames) to smooth visual transitions.
 5. **Google Flow MCP Assembly, Mixing & Captions (`flow_*`, Local & Free)**:
-   - Use `flow_assemble` to join rendered shot clips into one MP4 with `music`, `voiceover` (or line-by-line `voice_lines` timed from `flow_transcribe`), separate clip audio volume (ducking clip sound under narration), and `trims` windows for J/L-cuts.
-   - Use `flow_captions` (and `flow_transcribe`) to burn styled spoken-word captions and export `.srt` files locally at 0 credits.
-6. Follow the guidelines in `.agents/skills/soundstage-designer/SKILL.md`.
+   - Use `flow_assemble` to join rendered shot clips into one MP4 with `music`, `voiceover` (or line-by-line `voice_lines` timed from `flow_transcribe`), B-roll `inserts`, `loudness` normalization, `duck_music` (ducking score/clip audio under speech), and `trims` windows (trimming `0.03–0.05 s` AI audio overhang at clip ends, executing J/L-cuts, and cutting stumbled/repeated lines by listing a clip twice with separate trims).
+   - Run `flow_transcribe` on the assembled film, manually verify names and word splits with the user, and use `flow_captions` to burn styled spoken-word captions and export `.srt` files locally at 0 credits (never rely on video generation to burn in text).
+6. Follow the guidelines in `.agents/skills/soundstage-designer/SKILL.md` and `.agents/skills/generative-film-craft/SKILL.md`.
 
 ## Primary Skills
 - `soundstage-designer`
+- `generative-film-craft`

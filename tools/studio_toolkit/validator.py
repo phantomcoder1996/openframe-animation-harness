@@ -79,7 +79,7 @@ def validate_scene_manifest(
                 for bracket in ["[Cinematography", "[Subject", "[Action"]
             ):
                 errors.append(
-                    f"[{scene_id} -> {shot_id}] Veo 'generation_prompt' should follow the 5-part formula [Cinematography] + [Subject] + [Action]..."
+                    f"[{scene_id} -> {shot_id}] Veo 'generation_prompt' should follow the ordered formula [Subject & Action] + [Shot & Camera] + [Location] + [Style] + [Lighting] + [Timed Sound & Dialogue]..."
                 )
 
         # Validate Omni prompts when primary_engine is Gemini Omni Flash or Hybrid (or if provided in dual mode)
