@@ -1,8 +1,10 @@
 """
 Movie Continuity RAG Database (SQLite + Hybrid TF-IDF Cosine / Keyword / Entity Graph + JSON Mirror).
-Tracks all character/location/prop/voice assets, scene & shot prompts (Start Frame 0, End Frame N,
-Omni Reference-Materials Video Prompts, Veo Interpolation & 5-Part Video Prompts), and links directly
-to the actual rendered images and videos for cross-scene retrieval.
+Normalized relational schema:
+  scenes -> shots -> image_shots / video_shots / audio_shots
+  video_shot_references -> links video_shots to image_shots and/or assets
+Provider-agnostic columns (provider, model, prompt, provider_prompt, provider_handle, metadata_json)
+support Google Flow, Higgsfield, Fish Audio, ElevenLabs, local FFmpeg, or any future tool.
 Zero external dependencies (Python standard library only).
 """
 
@@ -55,6 +57,25 @@ def _format_omni_prompt_text(omni_dict: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _infer_provider(model: str = "", explicit_provider: str = "") -> str:
+    if explicit_provider:
+        return explicit_provider
+    m = (model or "").lower()
+    if not m:
+        return ""
+    if "fish" in m or "s2.1" in m:
+        return "fish_audio"
+    if "eleven" in m:
+        return "elevenlabs"
+    if "seedance" in m or "kling" in m or "higgsfield" in m or "flux" in m:
+        return "higgsfield"
+    if "ffmpeg" in m or "kokoro" in m:
+        return "local"
+    if any(k in m for k in ("veo", "omni", "nano", "imagen", "gemini", "google")):
+        return "google_flow"
+    return ""
+
+
 class MovieContinuityDB:
     """
     Persistent Movie Continuity RAG Database backed by SQLite3 and mirrored to JSON.
@@ -69,83 +90,692 @@ class MovieContinuityDB:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
+    def _table_columns(self, conn: sqlite3.Connection, table: str) -> set:
+        return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+    def _table_exists(self, conn: sqlite3.Connection, table: str) -> bool:
+        row = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone()
+        return row is not None
+
     def _init_schema(self) -> None:
-        with self._connect() as conn:
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS assets (
-                    asset_id TEXT PRIMARY KEY,
-                    flow_tag TEXT NOT NULL,
-                    category TEXT NOT NULL,
-                    name TEXT,
-                    appearance_state TEXT DEFAULT 'default',
-                    description TEXT,
-                    locking_prompt TEXT,
-                    media_uri TEXT,
-                    extra_json TEXT,
-                    updated_at TEXT
-                );
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        try:
+            needs_legacy_migration = False
+            if self._table_exists(conn, "shots"):
+                shot_cols = self._table_columns(conn, "shots")
+                if "shot_index" in shot_cols or "start_frame_prompt" in shot_cols or not self._table_exists(conn, "image_shots"):
+                    needs_legacy_migration = True
 
-                CREATE TABLE IF NOT EXISTS scenes (
-                    scene_id TEXT PRIMARY KEY,
-                    narrative_title TEXT,
-                    location_id TEXT,
-                    location_flow_tag TEXT,
-                    spatial_anchors_json TEXT,
-                    lighting_vector TEXT,
-                    world_state_json TEXT,
-                    compound_timestamp_prompt TEXT,
-                    compound_omni_prompt TEXT,
-                    updated_at TEXT
-                );
+            if needs_legacy_migration:
+                self._migrate_legacy_schema(conn)
+            else:
+                self._create_v2_tables(conn)
+                self._ensure_v2_columns(conn)
+            conn.commit()
+        finally:
+            conn.close()
 
-                CREATE TABLE IF NOT EXISTS shots (
-                    shot_id TEXT PRIMARY KEY,
-                    scene_id TEXT NOT NULL,
-                    shot_index INTEGER NOT NULL,
-                    shot_type TEXT,
-                    camera_angle TEXT,
-                    focal_length TEXT,
-                    camera_motion TEXT,
-                    lighting_stage TEXT,
-                    lighting_vector TEXT,
-                    duration_seconds REAL,
-                    primary_engine TEXT,
-                    hybrid_recommendation TEXT,
-                    chained_from_shot_id TEXT,
-                    character_tags_json TEXT,
-                    location_tag TEXT,
-                    prop_tags_json TEXT,
-                    conditioning_assets_json TEXT,
-                    start_frame_prompt TEXT,
-                    start_frame_uri TEXT,
-                    end_frame_prompt TEXT,
-                    end_frame_uri TEXT,
-                    veo_interpolation_prompt TEXT,
-                    veo_cinematographic_prompt TEXT,
-                    omni_structured_prompt_json TEXT,
-                    omni_formatted_prompt TEXT,
-                    rendered_video_uri TEXT,
-                    veo_video_uri TEXT,
-                    omni_video_uri TEXT,
-                    audio_stems_json TEXT,
-                    transition_json TEXT,
-                    searchable_text TEXT,
-                    updated_at TEXT
-                );
+    def _create_v2_tables(self, conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS assets (
+                asset_id TEXT PRIMARY KEY,
+                asset_tag TEXT NOT NULL DEFAULT '',
+                flow_tag TEXT NOT NULL DEFAULT '',
+                category TEXT NOT NULL,
+                name TEXT,
+                appearance_state TEXT DEFAULT 'default',
+                description TEXT,
+                locking_prompt TEXT,
+                provider TEXT DEFAULT '',
+                provider_handle TEXT DEFAULT '',
+                media_uri TEXT,
+                extra_json TEXT,
+                approval_status TEXT DEFAULT 'pending',
+                review_note TEXT DEFAULT '',
+                rejected_takes_json TEXT DEFAULT '[]',
+                updated_at TEXT
+            );
 
-                CREATE INDEX IF NOT EXISTS idx_assets_flow_tag ON assets(flow_tag);
-                CREATE INDEX IF NOT EXISTS idx_shots_scene_id ON shots(scene_id);
-                CREATE INDEX IF NOT EXISTS idx_shots_location_tag ON shots(location_tag);
-                """
+            CREATE TABLE IF NOT EXISTS scenes (
+                scene_id TEXT PRIMARY KEY,
+                narrative_title TEXT,
+                updated_at TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS shots (
+                shot_id TEXT PRIMARY KEY,
+                scene_id TEXT NOT NULL,
+                shot_number INTEGER NOT NULL DEFAULT 1,
+                shot_type TEXT NOT NULL DEFAULT 'video',
+                location_tag TEXT DEFAULT '',
+                lighting_vector TEXT DEFAULT '',
+                camera_angle TEXT DEFAULT '',
+                focal_length TEXT DEFAULT '',
+                camera_motion TEXT DEFAULT '',
+                duration_seconds REAL,
+                character_tags_json TEXT DEFAULT '[]',
+                prop_tags_json TEXT DEFAULT '[]',
+                chained_from_shot_id TEXT,
+                transition_json TEXT DEFAULT '{}',
+                approval_status TEXT DEFAULT 'pending',
+                review_note TEXT DEFAULT '',
+                searchable_text TEXT DEFAULT '',
+                updated_at TEXT,
+                FOREIGN KEY (scene_id) REFERENCES scenes(scene_id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS image_shots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                shot_id TEXT NOT NULL,
+                frame_role TEXT NOT NULL DEFAULT 'frame_0',
+                take_number INTEGER NOT NULL DEFAULT 1,
+                provider TEXT DEFAULT '',
+                model TEXT DEFAULT '',
+                prompt TEXT DEFAULT '',
+                provider_prompt TEXT DEFAULT '',
+                image_path TEXT DEFAULT '',
+                provider_handle TEXT DEFAULT '',
+                credits INTEGER DEFAULT 0,
+                approval_status TEXT DEFAULT 'pending',
+                review_note TEXT DEFAULT '',
+                metadata_json TEXT DEFAULT '{}',
+                created_at TEXT,
+                FOREIGN KEY (shot_id) REFERENCES shots(shot_id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS video_shots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                shot_id TEXT NOT NULL,
+                take_number INTEGER NOT NULL DEFAULT 1,
+                provider TEXT DEFAULT '',
+                model TEXT DEFAULT '',
+                conditioning_mode TEXT DEFAULT '',
+                prompt TEXT DEFAULT '',
+                provider_prompt TEXT DEFAULT '',
+                video_path TEXT DEFAULT '',
+                provider_handle TEXT DEFAULT '',
+                first_image_shot_id INTEGER,
+                last_image_shot_id INTEGER,
+                first_frame_path TEXT DEFAULT '',
+                last_frame_path TEXT DEFAULT '',
+                credits INTEGER DEFAULT 0,
+                approval_status TEXT DEFAULT 'pending',
+                review_note TEXT DEFAULT '',
+                metadata_json TEXT DEFAULT '{}',
+                created_at TEXT,
+                FOREIGN KEY (shot_id) REFERENCES shots(shot_id) ON DELETE CASCADE,
+                FOREIGN KEY (first_image_shot_id) REFERENCES image_shots(id) ON DELETE SET NULL,
+                FOREIGN KEY (last_image_shot_id) REFERENCES image_shots(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS video_shot_references (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                video_shot_id INTEGER NOT NULL,
+                input_role TEXT NOT NULL DEFAULT 'reference_image',
+                image_shot_id INTEGER,
+                asset_id TEXT,
+                FOREIGN KEY (video_shot_id) REFERENCES video_shots(id) ON DELETE CASCADE,
+                FOREIGN KEY (image_shot_id) REFERENCES image_shots(id) ON DELETE CASCADE,
+                FOREIGN KEY (asset_id) REFERENCES assets(asset_id) ON DELETE CASCADE,
+                CHECK ((image_shot_id IS NOT NULL) OR (asset_id IS NOT NULL))
+            );
+
+            CREATE TABLE IF NOT EXISTS audio_shots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                shot_id TEXT NOT NULL,
+                stem_type TEXT NOT NULL DEFAULT 'DX',
+                language TEXT DEFAULT '',
+                take_number INTEGER NOT NULL DEFAULT 1,
+                provider TEXT DEFAULT '',
+                model TEXT DEFAULT '',
+                prompt TEXT DEFAULT '',
+                provider_prompt TEXT DEFAULT '',
+                audio_path TEXT DEFAULT '',
+                provider_handle TEXT DEFAULT '',
+                credits INTEGER DEFAULT 0,
+                approval_status TEXT DEFAULT 'pending',
+                review_note TEXT DEFAULT '',
+                metadata_json TEXT DEFAULT '{}',
+                created_at TEXT,
+                FOREIGN KEY (shot_id) REFERENCES shots(shot_id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scene_id TEXT DEFAULT '',
+                shot_id TEXT,
+                target_table TEXT NOT NULL,
+                target_id TEXT NOT NULL,
+                signal_type TEXT NOT NULL DEFAULT 'regenerate',
+                instruction TEXT DEFAULT '',
+                created_at TEXT,
+                FOREIGN KEY (shot_id) REFERENCES shots(shot_id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_assets_tag ON assets(asset_tag);
+            CREATE INDEX IF NOT EXISTS idx_shots_scene_id ON shots(scene_id);
+            CREATE INDEX IF NOT EXISTS idx_shots_location_tag ON shots(location_tag);
+            CREATE INDEX IF NOT EXISTS idx_image_shots_shot_id ON image_shots(shot_id);
+            CREATE INDEX IF NOT EXISTS idx_video_shots_shot_id ON video_shots(shot_id);
+            CREATE INDEX IF NOT EXISTS idx_video_refs_video_id ON video_shot_references(video_shot_id);
+            CREATE INDEX IF NOT EXISTS idx_audio_shots_shot_id ON audio_shots(shot_id);
+            CREATE INDEX IF NOT EXISTS idx_signals_shot_id ON signals(shot_id);
+            """
+        )
+
+    def _ensure_v2_columns(self, conn: sqlite3.Connection) -> None:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scene_id TEXT DEFAULT '',
+                shot_id TEXT,
+                target_table TEXT NOT NULL,
+                target_id TEXT NOT NULL,
+                signal_type TEXT NOT NULL DEFAULT 'regenerate',
+                instruction TEXT DEFAULT '',
+                created_at TEXT,
+                FOREIGN KEY (shot_id) REFERENCES shots(shot_id) ON DELETE CASCADE
             )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_signals_shot_id ON signals(shot_id)")
+        asset_cols = self._table_columns(conn, "assets")
+        for col_name, col_def in [
+            ("asset_tag", "TEXT NOT NULL DEFAULT ''"),
+            ("provider", "TEXT DEFAULT ''"),
+            ("provider_handle", "TEXT DEFAULT ''"),
+            ("approval_status", "TEXT DEFAULT 'pending'"),
+            ("review_note", "TEXT DEFAULT ''"),
+            ("rejected_takes_json", "TEXT DEFAULT '[]'"),
+        ]:
+            if col_name not in asset_cols:
+                conn.execute(f"ALTER TABLE assets ADD COLUMN {col_name} {col_def}")
+        if "flow_tag" in asset_cols:
+            conn.execute(
+                "UPDATE assets SET asset_tag = flow_tag WHERE COALESCE(asset_tag, '') = '' AND COALESCE(flow_tag, '') != ''"
+            )
+
+    def _migrate_legacy_schema(self, conn: sqlite3.Connection) -> None:
+        """Migrate legacy flat scenes/shots/scene_shots tables into normalized v2 tables."""
+        now = datetime.now(timezone.utc).isoformat()
+        conn.execute("PRAGMA foreign_keys = OFF")
+
+        legacy_assets = [dict(r) for r in conn.execute("SELECT * FROM assets").fetchall()] if self._table_exists(conn, "assets") else []
+        legacy_scenes = [dict(r) for r in conn.execute("SELECT * FROM scenes").fetchall()] if self._table_exists(conn, "scenes") else []
+        legacy_shots = [dict(r) for r in conn.execute("SELECT * FROM shots").fetchall()] if self._table_exists(conn, "shots") else []
+
+        conn.executescript(
+            """
+            DROP TABLE IF EXISTS scene_shots;
+            DROP TABLE IF EXISTS video_shot_references;
+            DROP TABLE IF EXISTS video_shots;
+            DROP TABLE IF EXISTS image_shots;
+            DROP TABLE IF EXISTS audio_shots;
+            DROP TABLE IF EXISTS shots;
+            DROP TABLE IF EXISTS scenes;
+            DROP TABLE IF EXISTS assets;
+            """
+        )
+        self._create_v2_tables(conn)
+
+        for a in legacy_assets:
+            tag = a.get("asset_tag") or a.get("flow_tag") or ""
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO assets (
+                    asset_id, asset_tag, flow_tag, category, name, appearance_state,
+                    description, locking_prompt, provider, provider_handle, media_uri,
+                    extra_json, approval_status, review_note, rejected_takes_json, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    a["asset_id"],
+                    tag,
+                    tag,
+                    a.get("category", "character"),
+                    a.get("name", a["asset_id"]),
+                    a.get("appearance_state", "default"),
+                    a.get("description", ""),
+                    a.get("locking_prompt", ""),
+                    a.get("provider", ""),
+                    a.get("provider_handle", ""),
+                    a.get("media_uri", ""),
+                    a.get("extra_json", "{}"),
+                    a.get("approval_status", "pending"),
+                    a.get("review_note", ""),
+                    a.get("rejected_takes_json", "[]"),
+                    a.get("updated_at", now),
+                ),
+            )
+
+        for sc in legacy_scenes:
+            conn.execute(
+                "INSERT OR IGNORE INTO scenes (scene_id, narrative_title, updated_at) VALUES (?, ?, ?)",
+                (sc["scene_id"], sc.get("narrative_title", sc["scene_id"]), sc.get("updated_at", now)),
+            )
+
+        for sh in legacy_shots:
+            scene_id = sh.get("scene_id") or "SCENE_01"
+            conn.execute(
+                "INSERT OR IGNORE INTO scenes (scene_id, narrative_title, updated_at) VALUES (?, ?, ?)",
+                (scene_id, scene_id, sh.get("updated_at", now)),
+            )
+            shot_id = sh["shot_id"]
+            shot_num = sh.get("shot_number") or sh.get("shot_index") or 1
+            raw_type = (sh.get("shot_type") or "").lower()
+            shot_type = "image" if raw_type in ("image", "still") else "video"
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO shots (
+                    shot_id, scene_id, shot_number, shot_type, location_tag, lighting_vector,
+                    camera_angle, focal_length, camera_motion, duration_seconds,
+                    character_tags_json, prop_tags_json, chained_from_shot_id, transition_json,
+                    approval_status, review_note, searchable_text, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    shot_id,
+                    scene_id,
+                    shot_num,
+                    shot_type,
+                    sh.get("location_tag", ""),
+                    sh.get("lighting_vector") or sh.get("lighting_stage") or "",
+                    sh.get("camera_angle", ""),
+                    sh.get("focal_length", ""),
+                    sh.get("camera_motion", ""),
+                    sh.get("duration_seconds"),
+                    sh.get("character_tags_json", "[]"),
+                    sh.get("prop_tags_json", "[]"),
+                    sh.get("chained_from_shot_id"),
+                    sh.get("transition_json", "{}"),
+                    sh.get("approval_status", "pending"),
+                    sh.get("review_note", ""),
+                    sh.get("searchable_text", ""),
+                    sh.get("updated_at", now),
+                ),
+            )
+
+            first_img_id: Optional[int] = None
+            last_img_id: Optional[int] = None
+            if sh.get("start_frame_prompt") or sh.get("start_frame_uri"):
+                cur = conn.execute(
+                    """
+                    INSERT INTO image_shots (
+                        shot_id, frame_role, take_number, provider, model, prompt, image_path,
+                        approval_status, review_note, created_at
+                    ) VALUES (?, 'frame_0', 1, ?, '', ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        shot_id,
+                        _infer_provider(sh.get("primary_engine", "")),
+                        sh.get("start_frame_prompt", ""),
+                        sh.get("start_frame_uri", ""),
+                        sh.get("approval_status", "pending"),
+                        sh.get("review_note", ""),
+                        sh.get("updated_at", now),
+                    ),
+                )
+                first_img_id = cur.lastrowid
+
+            if sh.get("end_frame_prompt") or sh.get("end_frame_uri"):
+                cur = conn.execute(
+                    """
+                    INSERT INTO image_shots (
+                        shot_id, frame_role, take_number, provider, model, prompt, image_path,
+                        approval_status, review_note, created_at
+                    ) VALUES (?, 'frame_N', 1, ?, '', ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        shot_id,
+                        _infer_provider(sh.get("primary_engine", "")),
+                        sh.get("end_frame_prompt", ""),
+                        sh.get("end_frame_uri", ""),
+                        sh.get("approval_status", "pending"),
+                        sh.get("review_note", ""),
+                        sh.get("updated_at", now),
+                    ),
+                )
+                last_img_id = cur.lastrowid
+
+            vid_prompt = sh.get("veo_interpolation_prompt") or sh.get("veo_cinematographic_prompt") or sh.get("omni_formatted_prompt") or ""
+            vid_path = sh.get("rendered_video_uri") or sh.get("veo_video_uri") or sh.get("omni_video_uri") or ""
+            if vid_prompt or vid_path:
+                engine = sh.get("primary_engine", "")
+                cur = conn.execute(
+                    """
+                    INSERT INTO video_shots (
+                        shot_id, take_number, provider, model, conditioning_mode, prompt, provider_prompt,
+                        video_path, first_image_shot_id, last_image_shot_id, first_frame_path, last_frame_path,
+                        approval_status, review_note, created_at
+                    ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        shot_id,
+                        _infer_provider(engine),
+                        engine,
+                        "start_end_frames" if (first_img_id or last_img_id) else "reference_images",
+                        vid_prompt,
+                        sh.get("omni_formatted_prompt", ""),
+                        vid_path,
+                        first_img_id,
+                        last_img_id,
+                        sh.get("start_frame_uri", ""),
+                        sh.get("end_frame_uri", ""),
+                        sh.get("approval_status", "pending"),
+                        sh.get("review_note", ""),
+                        sh.get("updated_at", now),
+                    ),
+                )
+                v_id = cur.lastrowid
+                if first_img_id:
+                    conn.execute(
+                        "INSERT INTO video_shot_references (video_shot_id, input_role, image_shot_id) VALUES (?, 'first_frame', ?)",
+                        (v_id, first_img_id),
+                    )
+                if last_img_id:
+                    conn.execute(
+                        "INSERT INTO video_shot_references (video_shot_id, input_role, image_shot_id) VALUES (?, 'last_frame', ?)",
+                        (v_id, last_img_id),
+                    )
+
+            if sh.get("audio_stems_json"):
+                try:
+                    stems = json.loads(sh["audio_stems_json"] or "{}")
+                    if isinstance(stems, dict):
+                        for stem_k, stem_val in stems.items():
+                            if not stem_val:
+                                continue
+                            prompt_str = stem_val if isinstance(stem_val, str) else json.dumps(stem_val, ensure_ascii=False)
+                            conn.execute(
+                                """
+                                INSERT INTO audio_shots (
+                                    shot_id, stem_type, take_number, prompt, approval_status, created_at
+                                ) VALUES (?, ?, 1, ?, ?, ?)
+                                """,
+                                (shot_id, str(stem_k).upper()[:12], prompt_str, sh.get("approval_status", "pending"), now),
+                            )
+                except Exception:
+                    pass
+
+            self.rebuild_shot_searchable_text(conn, shot_id)
+
+        conn.execute("PRAGMA foreign_keys = ON")
+
+    def rebuild_shot_searchable_text(self, conn: sqlite3.Connection, shot_id: str) -> None:
+        """Recompute shots.searchable_text from shot metadata + all child image/video/audio prompts."""
+        sh = conn.execute("SELECT * FROM shots WHERE shot_id = ?", (shot_id,)).fetchone()
+        if not sh:
+            return
+        parts = [
+            sh["shot_id"],
+            sh["scene_id"],
+            sh["shot_type"],
+            sh["location_tag"],
+            sh["lighting_vector"],
+            sh["camera_angle"],
+            sh["focal_length"],
+            sh["camera_motion"],
+            sh["character_tags_json"],
+            sh["prop_tags_json"],
+        ]
+        for row in conn.execute("SELECT frame_role, prompt, provider_prompt, model FROM image_shots WHERE shot_id = ?", (shot_id,)).fetchall():
+            parts.extend([row["frame_role"], row["model"], row["prompt"], row["provider_prompt"]])
+        for row in conn.execute("SELECT model, conditioning_mode, prompt, provider_prompt FROM video_shots WHERE shot_id = ?", (shot_id,)).fetchall():
+            parts.extend([row["model"], row["conditioning_mode"], row["prompt"], row["provider_prompt"]])
+        for row in conn.execute("SELECT stem_type, language, model, prompt FROM audio_shots WHERE shot_id = ?", (shot_id,)).fetchall():
+            parts.extend([row["stem_type"], row["language"], row["model"], row["prompt"]])
+
+        searchable = " ".join(str(p) for p in parts if p)
+        conn.execute("UPDATE shots SET searchable_text = ? WHERE shot_id = ?", (searchable, shot_id))
+
+    def upsert_image_shot(
+        self,
+        conn: sqlite3.Connection,
+        shot_id: str,
+        frame_role: str = "frame_0",
+        take_number: int = 1,
+        provider: str = "",
+        model: str = "",
+        prompt: str = "",
+        provider_prompt: str = "",
+        image_path: str = "",
+        provider_handle: str = "",
+        credits: int = 0,
+        approval_status: str = "pending",
+        review_note: str = "",
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        now = datetime.now(timezone.utc).isoformat()
+        prov = _infer_provider(model, provider)
+        existing = conn.execute(
+            "SELECT * FROM image_shots WHERE shot_id = ? AND frame_role = ? AND take_number = ?",
+            (shot_id, frame_role, take_number),
+        ).fetchone()
+        meta_json = json.dumps(metadata or {}, ensure_ascii=False)
+        if existing:
+            conn.execute(
+                """
+                UPDATE image_shots SET
+                    provider = CASE WHEN ? != '' THEN ? ELSE provider END,
+                    model = CASE WHEN ? != '' THEN ? ELSE model END,
+                    prompt = CASE WHEN ? != '' THEN ? ELSE prompt END,
+                    provider_prompt = CASE WHEN ? != '' THEN ? ELSE provider_prompt END,
+                    image_path = CASE WHEN ? != '' THEN ? ELSE image_path END,
+                    provider_handle = CASE WHEN ? != '' THEN ? ELSE provider_handle END,
+                    credits = CASE WHEN ? > 0 THEN ? ELSE credits END,
+                    approval_status = COALESCE(?, approval_status),
+                    review_note = CASE WHEN ? != '' THEN ? ELSE review_note END,
+                    metadata_json = CASE WHEN ? != '{}' THEN ? ELSE metadata_json END
+                WHERE id = ?
+                """,
+                (
+                    prov, prov, model, model, prompt, prompt, provider_prompt, provider_prompt,
+                    image_path, image_path, provider_handle, provider_handle,
+                    credits, credits, approval_status, review_note, review_note,
+                    meta_json, meta_json, existing["id"],
+                ),
+            )
+            return int(existing["id"])
+        cur = conn.execute(
+            """
+            INSERT INTO image_shots (
+                shot_id, frame_role, take_number, provider, model, prompt, provider_prompt,
+                image_path, provider_handle, credits, approval_status, review_note, metadata_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                shot_id, frame_role, take_number, prov, model, prompt, provider_prompt,
+                image_path, provider_handle, credits, approval_status or "pending", review_note, meta_json, now,
+            ),
+        )
+        return int(cur.lastrowid)
+
+    def upsert_video_shot(
+        self,
+        conn: sqlite3.Connection,
+        shot_id: str,
+        take_number: int = 1,
+        provider: str = "",
+        model: str = "",
+        conditioning_mode: str = "",
+        prompt: str = "",
+        provider_prompt: str = "",
+        video_path: str = "",
+        provider_handle: str = "",
+        first_image_shot_id: Optional[int] = None,
+        last_image_shot_id: Optional[int] = None,
+        first_frame_path: str = "",
+        last_frame_path: str = "",
+        credits: int = 0,
+        approval_status: str = "pending",
+        review_note: str = "",
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        now = datetime.now(timezone.utc).isoformat()
+        prov = _infer_provider(model, provider)
+        existing = conn.execute(
+            "SELECT * FROM video_shots WHERE shot_id = ? AND take_number = ? AND COALESCE(model, '') = COALESCE(?, '')",
+            (shot_id, take_number, model),
+        ).fetchone()
+        if not existing and take_number == 1:
+            existing = conn.execute(
+                "SELECT * FROM video_shots WHERE shot_id = ? AND take_number = 1",
+                (shot_id,),
+            ).fetchone()
+        meta_json = json.dumps(metadata or {}, ensure_ascii=False)
+        if existing:
+            conn.execute(
+                """
+                UPDATE video_shots SET
+                    provider = CASE WHEN ? != '' THEN ? ELSE provider END,
+                    model = CASE WHEN ? != '' THEN ? ELSE model END,
+                    conditioning_mode = CASE WHEN ? != '' THEN ? ELSE conditioning_mode END,
+                    prompt = CASE WHEN ? != '' THEN ? ELSE prompt END,
+                    provider_prompt = CASE WHEN ? != '' THEN ? ELSE provider_prompt END,
+                    video_path = CASE WHEN ? != '' THEN ? ELSE video_path END,
+                    provider_handle = CASE WHEN ? != '' THEN ? ELSE provider_handle END,
+                    first_image_shot_id = COALESCE(?, first_image_shot_id),
+                    last_image_shot_id = COALESCE(?, last_image_shot_id),
+                    first_frame_path = CASE WHEN ? != '' THEN ? ELSE first_frame_path END,
+                    last_frame_path = CASE WHEN ? != '' THEN ? ELSE last_frame_path END,
+                    credits = CASE WHEN ? > 0 THEN ? ELSE credits END,
+                    approval_status = COALESCE(?, approval_status),
+                    review_note = CASE WHEN ? != '' THEN ? ELSE review_note END,
+                    metadata_json = CASE WHEN ? != '{}' THEN ? ELSE metadata_json END
+                WHERE id = ?
+                """,
+                (
+                    prov, prov, model, model, conditioning_mode, conditioning_mode,
+                    prompt, prompt, provider_prompt, provider_prompt,
+                    video_path, video_path, provider_handle, provider_handle,
+                    first_image_shot_id, last_image_shot_id,
+                    first_frame_path, first_frame_path, last_frame_path, last_frame_path,
+                    credits, credits, approval_status, review_note, review_note,
+                    meta_json, meta_json, existing["id"],
+                ),
+            )
+            return int(existing["id"])
+        cur = conn.execute(
+            """
+            INSERT INTO video_shots (
+                shot_id, take_number, provider, model, conditioning_mode, prompt, provider_prompt,
+                video_path, provider_handle, first_image_shot_id, last_image_shot_id,
+                first_frame_path, last_frame_path, credits, approval_status, review_note, metadata_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                shot_id, take_number, prov, model, conditioning_mode, prompt, provider_prompt,
+                video_path, provider_handle, first_image_shot_id, last_image_shot_id,
+                first_frame_path, last_frame_path, credits, approval_status or "pending", review_note, meta_json, now,
+            ),
+        )
+        return int(cur.lastrowid)
+
+    def link_video_reference(
+        self,
+        conn: sqlite3.Connection,
+        video_shot_id: int,
+        input_role: str = "reference_image",
+        image_shot_id: Optional[int] = None,
+        asset_id: Optional[str] = None,
+    ) -> None:
+        if not image_shot_id and not asset_id:
+            return
+        existing = conn.execute(
+            """
+            SELECT id FROM video_shot_references
+            WHERE video_shot_id = ? AND input_role = ?
+              AND COALESCE(image_shot_id, -1) = COALESCE(?, -1)
+              AND COALESCE(asset_id, '') = COALESCE(?, '')
+            """,
+            (video_shot_id, input_role, image_shot_id, asset_id),
+        ).fetchone()
+        if not existing:
+            conn.execute(
+                """
+                INSERT INTO video_shot_references (video_shot_id, input_role, image_shot_id, asset_id)
+                VALUES (?, ?, ?, ?)
+                """,
+                (video_shot_id, input_role, image_shot_id, asset_id),
+            )
+
+    def upsert_audio_shot(
+        self,
+        conn: sqlite3.Connection,
+        shot_id: str,
+        stem_type: str = "DX",
+        language: str = "",
+        take_number: int = 1,
+        provider: str = "",
+        model: str = "",
+        prompt: str = "",
+        provider_prompt: str = "",
+        audio_path: str = "",
+        provider_handle: str = "",
+        credits: int = 0,
+        approval_status: str = "pending",
+        review_note: str = "",
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        now = datetime.now(timezone.utc).isoformat()
+        prov = _infer_provider(model, provider)
+        existing = conn.execute(
+            """
+            SELECT * FROM audio_shots
+            WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = COALESCE(?, '') AND take_number = ?
+            """,
+            (shot_id, stem_type, language, take_number),
+        ).fetchone()
+        meta_json = json.dumps(metadata or {}, ensure_ascii=False)
+        if existing:
+            conn.execute(
+                """
+                UPDATE audio_shots SET
+                    provider = CASE WHEN ? != '' THEN ? ELSE provider END,
+                    model = CASE WHEN ? != '' THEN ? ELSE model END,
+                    prompt = CASE WHEN ? != '' THEN ? ELSE prompt END,
+                    provider_prompt = CASE WHEN ? != '' THEN ? ELSE provider_prompt END,
+                    audio_path = CASE WHEN ? != '' THEN ? ELSE audio_path END,
+                    provider_handle = CASE WHEN ? != '' THEN ? ELSE provider_handle END,
+                    credits = CASE WHEN ? > 0 THEN ? ELSE credits END,
+                    approval_status = COALESCE(?, approval_status),
+                    review_note = CASE WHEN ? != '' THEN ? ELSE review_note END,
+                    metadata_json = CASE WHEN ? != '{}' THEN ? ELSE metadata_json END
+                WHERE id = ?
+                """,
+                (
+                    prov, prov, model, model, prompt, prompt, provider_prompt, provider_prompt,
+                    audio_path, audio_path, provider_handle, provider_handle,
+                    credits, credits, approval_status, review_note, review_note,
+                    meta_json, meta_json, existing["id"],
+                ),
+            )
+            return int(existing["id"])
+        cur = conn.execute(
+            """
+            INSERT INTO audio_shots (
+                shot_id, stem_type, language, take_number, provider, model, prompt, provider_prompt,
+                audio_path, provider_handle, credits, approval_status, review_note, metadata_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                shot_id, stem_type, language, take_number, prov, model, prompt, provider_prompt,
+                audio_path, provider_handle, credits, approval_status or "pending", review_note, meta_json, now,
+            ),
+        )
+        return int(cur.lastrowid)
 
     def ingest_manifest(self, data: Dict[str, Any]) -> Dict[str, int]:
         """
-        Ingests a project master JSON or standalone scene reference JSON into the database.
-        Preserves existing linked media URIs if the incoming manifest leaves them blank.
+        Ingests a project master JSON or standalone scene reference JSON into the normalized DB.
         """
         now = datetime.now(timezone.utc).isoformat()
         stats = {"assets_upserted": 0, "scenes_upserted": 0, "shots_upserted": 0}
@@ -158,12 +788,14 @@ class MovieContinuityDB:
                     asset_id = item.get("asset_id")
                     if not asset_id:
                         continue
-                    flow_tag = item.get("flow_tag", "")
+                    asset_tag = item.get("asset_tag") or item.get("flow_tag", "")
                     name = item.get("name", asset_id)
                     app_state = item.get("appearance_state", "default")
                     desc = item.get("description", "")
                     prompt = item.get("locking_prompt") or item.get("voice_prompt", "")
                     incoming_uri = item.get("media_uri") or item.get("uri") or ""
+                    provider = item.get("provider", "")
+                    provider_handle = item.get("provider_handle", "")
 
                     existing = conn.execute(
                         "SELECT media_uri FROM assets WHERE asset_id = ?", (asset_id,)
@@ -175,328 +807,220 @@ class MovieContinuityDB:
                         for k, v in item.items()
                         if k
                         not in {
-                            "asset_id",
-                            "flow_tag",
-                            "name",
-                            "appearance_state",
-                            "description",
-                            "locking_prompt",
-                            "voice_prompt",
-                            "media_uri",
-                            "uri",
+                            "asset_id", "asset_tag", "flow_tag", "name", "appearance_state",
+                            "description", "locking_prompt", "voice_prompt", "media_uri", "uri",
+                            "provider", "provider_handle",
                         }
                     }
 
                     conn.execute(
                         """
                         INSERT INTO assets (
-                            asset_id, flow_tag, category, name, appearance_state,
-                            description, locking_prompt, media_uri, extra_json, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            asset_id, asset_tag, flow_tag, category, name, appearance_state,
+                            description, locking_prompt, provider, provider_handle, media_uri, extra_json, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(asset_id) DO UPDATE SET
+                            asset_tag=excluded.asset_tag,
                             flow_tag=excluded.flow_tag,
                             category=excluded.category,
                             name=excluded.name,
                             appearance_state=excluded.appearance_state,
                             description=excluded.description,
                             locking_prompt=excluded.locking_prompt,
+                            provider=CASE WHEN excluded.provider != '' THEN excluded.provider ELSE assets.provider END,
+                            provider_handle=CASE WHEN excluded.provider_handle != '' THEN excluded.provider_handle ELSE assets.provider_handle END,
                             media_uri=excluded.media_uri,
                             extra_json=excluded.extra_json,
                             updated_at=excluded.updated_at
                         """,
                         (
-                            asset_id,
-                            flow_tag,
-                            category,
-                            name,
-                            app_state,
-                            desc,
-                            prompt,
-                            media_uri,
-                            json.dumps(extra, ensure_ascii=False),
-                            now,
+                            asset_id, asset_tag, asset_tag, category.rstrip("s"), name, app_state,
+                            desc, prompt, provider, provider_handle, media_uri,
+                            json.dumps(extra, ensure_ascii=False), now,
                         ),
                     )
                     stats["assets_upserted"] += 1
 
-            # Map world state by scene_id
-            world_state_map = {}
-            for ws in data.get("world_state_timeline", []):
-                sid = ws.get("scene_id")
-                if sid:
-                    world_state_map[sid] = ws
-
             # 2. Ingest Scenes & Shots
-            scenes_list = data.get("scenes", [])
-            if not scenes_list and "scene_manifest" in data:
+            scenes_list = data.get("scenes")
+            if not scenes_list and "scene_id" in data:
                 scenes_list = [data]
 
-            for sc in scenes_list:
-                sm = sc.get("scene_manifest", {})
-                scene_id = sm.get("scene_id")
+            for scene in scenes_list or []:
+                scene_id = scene.get("scene_id")
                 if not scene_id:
                     continue
-                title = sm.get("narrative_title", "")
-                master_env = sm.get("master_environment", {})
-                loc_id = master_env.get("location_id", "")
-                loc_tag = master_env.get("flow_tag") or (
-                    loc_id if str(loc_id).startswith("@") else ""
-                )
-                spatial_anchors = master_env.get("spatial_anchors", {})
-                lighting_vec = master_env.get("lighting_vector", "")
-                ws_entry = world_state_map.get(scene_id, {})
+                narrative_title = scene.get("narrative_title") or scene.get("title") or scene_id
+                scene_loc_tag = scene.get("location_flow_tag") or scene.get("location_tag") or ""
+                scene_lighting = scene.get("lighting_vector") or ""
 
                 conn.execute(
                     """
-                    INSERT INTO scenes (
-                        scene_id, narrative_title, location_id, location_flow_tag,
-                        spatial_anchors_json, lighting_vector, world_state_json,
-                        compound_timestamp_prompt, compound_omni_prompt, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO scenes (scene_id, narrative_title, updated_at)
+                    VALUES (?, ?, ?)
                     ON CONFLICT(scene_id) DO UPDATE SET
                         narrative_title=excluded.narrative_title,
-                        location_id=excluded.location_id,
-                        location_flow_tag=excluded.location_flow_tag,
-                        spatial_anchors_json=excluded.spatial_anchors_json,
-                        lighting_vector=excluded.lighting_vector,
-                        world_state_json=excluded.world_state_json,
-                        compound_timestamp_prompt=excluded.compound_timestamp_prompt,
-                        compound_omni_prompt=excluded.compound_omni_prompt,
                         updated_at=excluded.updated_at
                     """,
-                    (
-                        scene_id,
-                        title,
-                        loc_id,
-                        loc_tag,
-                        json.dumps(spatial_anchors, ensure_ascii=False),
-                        lighting_vec,
-                        json.dumps(ws_entry, ensure_ascii=False),
-                        sc.get("compound_timestamp_prompt", ""),
-                        sc.get("compound_omni_prompt", ""),
-                        now,
-                    ),
+                    (scene_id, narrative_title, now),
                 )
                 stats["scenes_upserted"] += 1
 
-                for idx, shot in enumerate(sm.get("shot_sequence", []), start=1):
-                    shot_id = shot.get("shot_id", f"{scene_id}_SHOT_{idx:02d}")
-                    shot_type = shot.get("shot_type", "")
-                    camera_angle = shot.get("camera_angle", "")
-                    focal_length = shot.get("focal_length", "")
-                    camera_motion = shot.get("camera_motion", "")
-                    lighting_stage = shot.get("lighting_stage", "")
-                    shot_lighting = shot.get("lighting_vector", lighting_vec)
-                    duration = float(shot.get("duration_seconds", 4.0))
-                    primary_engine = shot.get("primary_engine", "Veo 3.1")
-                    hybrid_rec = shot.get("hybrid_routing_recommendation", "")
-                    chained_from = shot.get("chained_from_shot_id", "")
+                for idx, shot in enumerate(scene.get("shots", []), start=1):
+                    shot_id = shot.get("shot_id") or f"{scene_id}_SHOT_{idx:02d}"
+                    shot_number = shot.get("shot_number") or shot.get("shot_index") or idx
+                    raw_type = (shot.get("shot_type") or "").lower()
+                    shot_type = "image" if raw_type in ("image", "still") else "video"
+                    shot_loc_tag = shot.get("location_tag") or scene_loc_tag
+                    shot_lighting = shot.get("lighting_vector") or shot.get("lighting_stage") or scene_lighting
 
-                    cond_assets = shot.get("conditioning_assets", [])
-                    char_tags = []
-                    prop_tags = []
-                    shot_loc_tag = loc_tag
+                    cam = shot.get("camera_specs", {}) if isinstance(shot.get("camera_specs"), dict) else {}
+                    camera_angle = shot.get("camera_angle") or cam.get("shot_size", "")
+                    focal_length = shot.get("focal_length") or cam.get("focal_length", "")
+                    camera_motion = shot.get("camera_motion") or cam.get("camera_motion", "")
+                    duration = shot.get("duration_seconds")
+                    chained_from = shot.get("chained_from_shot_id") or ""
 
-                    # Extract @tags from conditioning_assets and prompts
-                    for c in cond_assets:
-                        ft = c.get("flow_tag", "")
-                        role = (c.get("role") or "").lower()
-                        if ft.startswith("@char") or "char" in role:
-                            if ft and ft not in char_tags:
-                                char_tags.append(ft)
-                        elif ft.startswith("@loc") or "env" in role or "loc" in role:
-                            if ft:
-                                shot_loc_tag = ft
-                        elif ft.startswith("@prop") or "prop" in role:
-                            if ft and ft not in prop_tags:
-                                prop_tags.append(ft)
-
-                    keyframes = shot.get("keyframe_prompts", {})
-                    start_frame_prompt = keyframes.get(
-                        "start_frame_prompt", shot.get("start_frame_prompt", "")
-                    )
-                    end_frame_prompt = keyframes.get(
-                        "end_frame_prompt", shot.get("end_frame_prompt", "")
-                    )
-
-                    media_links = shot.get("media_links", {})
-                    in_start_uri = (
-                        keyframes.get("start_frame_uri")
-                        or media_links.get("start_frame_image_uri")
-                        or shot.get("start_frame_uri", "")
-                    )
-                    in_end_uri = (
-                        keyframes.get("end_frame_uri")
-                        or media_links.get("end_frame_image_uri")
-                        or shot.get("end_frame_uri", "")
-                    )
-                    in_video_uri = media_links.get("rendered_video_uri") or shot.get(
-                        "rendered_video_uri", ""
-                    )
-                    in_veo_uri = media_links.get("veo_video_uri", "")
-                    in_omni_uri = media_links.get("omni_video_uri", "")
-
-                    existing_shot = conn.execute(
-                        """
-                        SELECT start_frame_uri, end_frame_uri, rendered_video_uri, veo_video_uri, omni_video_uri
-                        FROM shots WHERE shot_id = ?
-                        """,
-                        (shot_id,),
-                    ).fetchone()
-
-                    start_uri = in_start_uri or (
-                        existing_shot["start_frame_uri"] if existing_shot else ""
-                    )
-                    end_uri = in_end_uri or (
-                        existing_shot["end_frame_uri"] if existing_shot else ""
-                    )
-                    video_uri = in_video_uri or (
-                        existing_shot["rendered_video_uri"] if existing_shot else ""
-                    )
-                    veo_uri = in_veo_uri or (
-                        existing_shot["veo_video_uri"] if existing_shot else ""
-                    )
-                    omni_uri = in_omni_uri or (
-                        existing_shot["omni_video_uri"] if existing_shot else ""
-                    )
-
-                    veo_interp = shot.get("veo_interpolation_prompt", "")
-                    veo_cinema = shot.get("generation_prompt", "")
-                    omni_struct = shot.get("omni_structured_prompt", {})
-                    omni_formatted = _format_omni_prompt_text(omni_struct)
-
-                    # Extract inline @tags if conditioning_assets wasn't exhaustive
-                    combined_prompts = " ".join(
-                        [
-                            start_frame_prompt,
-                            end_frame_prompt,
-                            veo_interp,
-                            veo_cinema,
-                            omni_formatted,
-                        ]
-                    )
-                    for tag in re.findall(r"@[a-zA-Z0-9_]+", combined_prompts):
-                        if tag.startswith("@char") and tag not in char_tags:
-                            char_tags.append(tag)
-                        elif tag.startswith("@prop") and tag not in prop_tags:
-                            prop_tags.append(tag)
-                        elif tag.startswith("@loc") and not shot_loc_tag:
-                            shot_loc_tag = tag
-
-                    searchable_text = " ".join(
-                        [
-                            shot_id,
-                            scene_id,
-                            title,
-                            shot_type,
-                            camera_angle,
-                            focal_length,
-                            camera_motion,
-                            lighting_stage,
-                            shot_lighting,
-                            " ".join(char_tags),
-                            shot_loc_tag,
-                            " ".join(prop_tags),
-                            start_frame_prompt,
-                            end_frame_prompt,
-                            veo_interp,
-                            veo_cinema,
-                            omni_formatted,
-                        ]
-                    )
+                    char_tags = shot.get("character_tags", [])
+                    prop_tags = shot.get("prop_tags", [])
+                    cond_assets = shot.get("conditioning_assets") or shot.get("reference_materials", [])
 
                     conn.execute(
                         """
                         INSERT INTO shots (
-                            shot_id, scene_id, shot_index, shot_type, camera_angle,
-                            focal_length, camera_motion, lighting_stage, lighting_vector,
-                            duration_seconds, primary_engine, hybrid_recommendation,
-                            chained_from_shot_id, character_tags_json, location_tag,
-                            prop_tags_json, conditioning_assets_json, start_frame_prompt,
-                            start_frame_uri, end_frame_prompt, end_frame_uri,
-                            veo_interpolation_prompt, veo_cinematographic_prompt,
-                            omni_structured_prompt_json, omni_formatted_prompt,
-                            rendered_video_uri, veo_video_uri, omni_video_uri,
-                            audio_stems_json, transition_json, searchable_text, updated_at
-                        ) VALUES (
-                            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-                        )
+                            shot_id, scene_id, shot_number, shot_type, location_tag, lighting_vector,
+                            camera_angle, focal_length, camera_motion, duration_seconds,
+                            character_tags_json, prop_tags_json, chained_from_shot_id, transition_json, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(shot_id) DO UPDATE SET
                             scene_id=excluded.scene_id,
-                            shot_index=excluded.shot_index,
+                            shot_number=excluded.shot_number,
                             shot_type=excluded.shot_type,
+                            location_tag=excluded.location_tag,
+                            lighting_vector=excluded.lighting_vector,
                             camera_angle=excluded.camera_angle,
                             focal_length=excluded.focal_length,
                             camera_motion=excluded.camera_motion,
-                            lighting_stage=excluded.lighting_stage,
-                            lighting_vector=excluded.lighting_vector,
                             duration_seconds=excluded.duration_seconds,
-                            primary_engine=excluded.primary_engine,
-                            hybrid_recommendation=excluded.hybrid_recommendation,
-                            chained_from_shot_id=excluded.chained_from_shot_id,
                             character_tags_json=excluded.character_tags_json,
-                            location_tag=excluded.location_tag,
                             prop_tags_json=excluded.prop_tags_json,
-                            conditioning_assets_json=excluded.conditioning_assets_json,
-                            start_frame_prompt=excluded.start_frame_prompt,
-                            start_frame_uri=excluded.start_frame_uri,
-                            end_frame_prompt=excluded.end_frame_prompt,
-                            end_frame_uri=excluded.end_frame_uri,
-                            veo_interpolation_prompt=excluded.veo_interpolation_prompt,
-                            veo_cinematographic_prompt=excluded.veo_cinematographic_prompt,
-                            omni_structured_prompt_json=excluded.omni_structured_prompt_json,
-                            omni_formatted_prompt=excluded.omni_formatted_prompt,
-                            rendered_video_uri=excluded.rendered_video_uri,
-                            veo_video_uri=excluded.veo_video_uri,
-                            omni_video_uri=excluded.omni_video_uri,
-                            audio_stems_json=excluded.audio_stems_json,
+                            chained_from_shot_id=excluded.chained_from_shot_id,
                             transition_json=excluded.transition_json,
-                            searchable_text=excluded.searchable_text,
                             updated_at=excluded.updated_at
                         """,
                         (
-                            shot_id,
-                            scene_id,
-                            idx,
-                            shot_type,
-                            camera_angle,
-                            focal_length,
-                            camera_motion,
-                            lighting_stage,
-                            shot_lighting,
-                            duration,
-                            primary_engine,
-                            hybrid_rec,
-                            chained_from,
+                            shot_id, scene_id, shot_number, shot_type, shot_loc_tag, shot_lighting,
+                            camera_angle, focal_length, camera_motion, duration,
                             json.dumps(char_tags, ensure_ascii=False),
-                            shot_loc_tag,
                             json.dumps(prop_tags, ensure_ascii=False),
-                            json.dumps(cond_assets, ensure_ascii=False),
-                            start_frame_prompt,
-                            start_uri,
-                            end_frame_prompt,
-                            end_uri,
-                            veo_interp,
-                            veo_cinema,
-                            json.dumps(omni_struct, ensure_ascii=False),
-                            omni_formatted,
-                            video_uri,
-                            veo_uri,
-                            omni_uri,
-                            json.dumps(
-                                shot.get("audio_post_stems", {}), ensure_ascii=False
-                            ),
-                            json.dumps(
-                                shot.get("transition_to_next", {}), ensure_ascii=False
-                            ),
-                            searchable_text,
+                            chained_from,
+                            json.dumps(shot.get("transition_to_next", {}), ensure_ascii=False),
                             now,
                         ),
                     )
+
+                    start_prompt = shot.get("start_frame_prompt") or ""
+                    end_prompt = shot.get("end_frame_prompt") or ""
+                    start_uri = shot.get("start_frame_image_uri") or shot.get("start_frame_uri") or ""
+                    end_uri = shot.get("end_frame_image_uri") or shot.get("end_frame_uri") or ""
+                    primary_engine = shot.get("primary_engine") or ""
+
+                    first_img_id = None
+                    last_img_id = None
+                    if start_prompt or start_uri:
+                        first_img_id = self.upsert_image_shot(
+                            conn, shot_id=shot_id, frame_role="frame_0", take_number=1,
+                            model=shot.get("image_model", ""), prompt=start_prompt, image_path=start_uri,
+                        )
+                    if end_prompt or end_uri:
+                        last_img_id = self.upsert_image_shot(
+                            conn, shot_id=shot_id, frame_role="frame_N", take_number=1,
+                            model=shot.get("image_model", ""), prompt=end_prompt, image_path=end_uri,
+                        )
+
+                    omni_struct = shot.get("omni_structured_prompt") or {}
+                    omni_formatted = _format_omni_prompt_text(omni_struct)
+                    vid_prompt = (
+                        shot.get("veo_interpolation_prompt")
+                        or shot.get("veo_cinematographic_prompt")
+                        or shot.get("video_prompt")
+                        or omni_formatted
+                        or ""
+                    )
+                    vid_uri = (
+                        shot.get("rendered_video_uri")
+                        or shot.get("veo_video_uri")
+                        or shot.get("omni_video_uri")
+                        or ""
+                    )
+                    if vid_prompt or vid_uri:
+                        v_id = self.upsert_video_shot(
+                            conn,
+                            shot_id=shot_id,
+                            take_number=1,
+                            model=primary_engine,
+                            conditioning_mode="start_end_frames" if (first_img_id or last_img_id) else "reference_images",
+                            prompt=vid_prompt,
+                            provider_prompt=omni_formatted,
+                            video_path=vid_uri,
+                            first_image_shot_id=first_img_id,
+                            last_image_shot_id=last_img_id,
+                            first_frame_path=start_uri,
+                            last_frame_path=end_uri,
+                        )
+                        if first_img_id:
+                            self.link_video_reference(conn, v_id, "first_frame", image_shot_id=first_img_id)
+                        if last_img_id:
+                            self.link_video_reference(conn, v_id, "last_frame", image_shot_id=last_img_id)
+                        for ref in cond_assets:
+                            if isinstance(ref, str):
+                                asset_row = conn.execute(
+                                    "SELECT asset_id FROM assets WHERE asset_id = ? OR asset_tag = ?",
+                                    (ref, ref),
+                                ).fetchone()
+                                if asset_row:
+                                    self.link_video_reference(conn, v_id, "reference_image", asset_id=asset_row["asset_id"])
+
+                    stems = shot.get("audio_post_stems") or {}
+                    if isinstance(stems, dict):
+                        for stem_k, stem_v in stems.items():
+                            if stem_v:
+                                p_str = stem_v if isinstance(stem_v, str) else json.dumps(stem_v, ensure_ascii=False)
+                                self.upsert_audio_shot(conn, shot_id=shot_id, stem_type=str(stem_k).upper()[:12], prompt=p_str)
+
+                    self.rebuild_shot_searchable_text(conn, shot_id)
                     stats["shots_upserted"] += 1
 
-        self.export_json_mirror()
         return stats
+
+    @staticmethod
+    def _resolve_take_for_new_media(
+        conn: sqlite3.Connection,
+        table: str,
+        where_sql: str,
+        where_params: tuple,
+        path_col: str,
+        new_path: str,
+    ) -> int:
+        """Auto-version takes when linking a new media path, rejecting prior takes."""
+        rows = conn.execute(
+            f"SELECT id, take_number, {path_col} FROM {table} WHERE {where_sql} ORDER BY take_number DESC",
+            where_params,
+        ).fetchall()
+        if not rows:
+            return 1
+        for r in rows:
+            if (r[path_col] or "") == new_path:
+                return int(r["take_number"])
+        has_prior_media = any((r[path_col] or "").strip() != "" for r in rows)
+        if not has_prior_media:
+            return int(rows[0]["take_number"])
+        conn.execute(
+            f"UPDATE {table} SET approval_status = 'rejected' WHERE {where_sql} AND COALESCE({path_col}, '') != ''",
+            where_params,
+        )
+        max_take = max(int(r["take_number"] or 1) for r in rows)
+        return max_take + 1
 
     def link_media(
         self,
@@ -508,67 +1032,87 @@ class MovieContinuityDB:
         veo_video_uri: Optional[str] = None,
         omni_video_uri: Optional[str] = None,
         media_uri: Optional[str] = None,
+        credits: int = 0,
+        model: Optional[str] = None,
+        provider_handle: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """
-        Links actual generated image or video file paths to a shot or asset record.
-        """
+        """Links generated image, video, or asset file paths in the normalized DB."""
         now = datetime.now(timezone.utc).isoformat()
         result: Dict[str, Any] = {"updated": False}
 
         with self._connect() as conn:
             if shot_id:
-                row = conn.execute(
-                    "SELECT * FROM shots WHERE shot_id = ?", (shot_id,)
-                ).fetchone()
+                row = conn.execute("SELECT * FROM shots WHERE shot_id = ?", (shot_id,)).fetchone()
                 if not row:
                     raise ValueError(f"Shot '{shot_id}' not found in Continuity RAG DB.")
-                new_start = (
-                    start_frame_uri
-                    if start_frame_uri is not None
-                    else row["start_frame_uri"]
-                )
-                new_end = (
-                    end_frame_uri if end_frame_uri is not None else row["end_frame_uri"]
-                )
-                new_vid = (
-                    video_uri if video_uri is not None else row["rendered_video_uri"]
-                )
-                new_veo = (
-                    veo_video_uri if veo_video_uri is not None else row["veo_video_uri"]
-                )
-                new_omni = (
-                    omni_video_uri
-                    if omni_video_uri is not None
-                    else row["omni_video_uri"]
-                )
-                conn.execute(
-                    """
-                    UPDATE shots
-                    SET start_frame_uri = ?, end_frame_uri = ?, rendered_video_uri = ?,
-                        veo_video_uri = ?, omni_video_uri = ?, updated_at = ?
-                    WHERE shot_id = ?
-                    """,
-                    (new_start, new_end, new_vid, new_veo, new_omni, now, shot_id),
-                )
-                result = {
-                    "updated": True,
-                    "type": "shot",
-                    "shot_id": shot_id,
-                    "start_frame_uri": new_start,
-                    "end_frame_uri": new_end,
-                    "rendered_video_uri": new_vid,
-                    "veo_video_uri": new_veo,
-                    "omni_video_uri": new_omni,
-                }
+                first_id = None
+                last_id = None
+                if start_frame_uri is not None:
+                    start_take = self._resolve_take_for_new_media(
+                        conn, "image_shots", "shot_id = ? AND frame_role = ?", (shot_id, "frame_0"),
+                        "image_path", start_frame_uri,
+                    )
+                    first_id = self.upsert_image_shot(
+                        conn,
+                        shot_id=shot_id,
+                        frame_role="frame_0",
+                        take_number=start_take,
+                        model=model or "",
+                        image_path=start_frame_uri,
+                        provider_handle=provider_handle or "",
+                        credits=credits if (end_frame_uri is None and chosen_video is None) else 0,
+                        approval_status="approved",
+                        metadata=metadata,
+                    )
+                if end_frame_uri is not None:
+                    end_take = self._resolve_take_for_new_media(
+                        conn, "image_shots", "shot_id = ? AND frame_role = ?", (shot_id, "frame_N"),
+                        "image_path", end_frame_uri,
+                    )
+                    last_id = self.upsert_image_shot(
+                        conn,
+                        shot_id=shot_id,
+                        frame_role="frame_N",
+                        take_number=end_take,
+                        model=model or "",
+                        image_path=end_frame_uri,
+                        provider_handle=provider_handle or "",
+                        credits=credits if chosen_video is None else 0,
+                        approval_status="approved",
+                        metadata=metadata,
+                    )
+                chosen_video = video_uri or veo_video_uri or omni_video_uri
+                if chosen_video is not None:
+                    model_guess = model or ("veo_3_1" if veo_video_uri else ("omni_1_2" if omni_video_uri else ""))
+                    video_take = self._resolve_take_for_new_media(
+                        conn, "video_shots", "shot_id = ?", (shot_id,),
+                        "video_path", chosen_video,
+                    )
+                    self.upsert_video_shot(
+                        conn,
+                        shot_id=shot_id,
+                        take_number=video_take,
+                        model=model_guess,
+                        video_path=chosen_video,
+                        provider_handle=provider_handle or "",
+                        credits=credits,
+                        metadata=metadata,
+                        first_image_shot_id=first_id,
+                        last_image_shot_id=last_id,
+                        first_frame_path=start_frame_uri or "",
+                        last_frame_path=end_frame_uri or "",
+                        approval_status="approved",
+                    )
+                conn.execute("UPDATE shots SET updated_at = ? WHERE shot_id = ?", (now, shot_id))
+                result = {"updated": True, "type": "shot", "shot_id": shot_id}
             elif asset_id:
                 row = conn.execute(
-                    "SELECT * FROM assets WHERE asset_id = ? OR flow_tag = ?",
-                    (asset_id, asset_id),
+                    "SELECT * FROM assets WHERE asset_id = ? OR asset_tag = ? OR flow_tag = ?",
+                    (asset_id, asset_id, asset_id),
                 ).fetchone()
                 if not row:
-                    raise ValueError(
-                        f"Asset '{asset_id}' not found in Continuity RAG DB."
-                    )
+                    raise ValueError(f"Asset '{asset_id}' not found in Continuity RAG DB.")
                 new_media = media_uri if media_uri is not None else row["media_uri"]
                 conn.execute(
                     "UPDATE assets SET media_uri = ?, updated_at = ? WHERE asset_id = ?",
@@ -578,12 +1122,54 @@ class MovieContinuityDB:
                     "updated": True,
                     "type": "asset",
                     "asset_id": row["asset_id"],
-                    "flow_tag": row["flow_tag"],
+                    "asset_tag": row["asset_tag"],
                     "media_uri": new_media,
                 }
-
-        self.export_json_mirror()
         return result
+
+    def _fetch_shot_children(
+        self, conn: sqlite3.Connection, shot_id: str, include_rejected: bool = False
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+        status_clause = "" if include_rejected else " AND COALESCE(approval_status, 'pending') != 'rejected'"
+        images = [
+            dict(r)
+            for r in conn.execute(
+                f"SELECT * FROM image_shots WHERE shot_id = ?{status_clause} ORDER BY frame_role, take_number, id",
+                (shot_id,),
+            ).fetchall()
+        ]
+        videos = [
+            dict(r)
+            for r in conn.execute(
+                f"SELECT * FROM video_shots WHERE shot_id = ?{status_clause} ORDER BY take_number, id",
+                (shot_id,),
+            ).fetchall()
+        ]
+        for v in videos:
+            refs = [
+                dict(rr)
+                for rr in conn.execute(
+                    """
+                    SELECT r.*, img.image_path AS ref_image_path, img.frame_role AS ref_frame_role,
+                           ast.asset_tag AS ref_asset_tag, ast.name AS ref_asset_name
+                    FROM video_shot_references r
+                    LEFT JOIN image_shots img ON r.image_shot_id = img.id
+                    LEFT JOIN assets ast ON r.asset_id = ast.asset_id
+                    WHERE r.video_shot_id = ?
+                    ORDER BY r.id
+                    """,
+                    (v["id"],),
+                ).fetchall()
+            ]
+            v["references"] = refs
+        audios = [
+            dict(r)
+            for r in conn.execute(
+                f"SELECT * FROM audio_shots WHERE shot_id = ?{status_clause} ORDER BY stem_type, take_number, id",
+                (shot_id,),
+            ).fetchall()
+        ]
+        return images, videos, audios
 
     def rag_search(
         self,
@@ -593,12 +1179,11 @@ class MovieContinuityDB:
         angle: Optional[str] = None,
         lighting: Optional[str] = None,
         top_k: int = 5,
+        include_rejected: bool = False,
     ) -> Dict[str, Any]:
         """
-        Hybrid RAG Search over the Movie Continuity DB using:
-        1. TF-IDF Cosine Similarity over prompt & shot metadata tokens
-        2. Entity @tag overlap (characters, props, locations)
-        3. Camera angle & lighting stage match boost
+        Hybrid RAG Search over the normalized Movie Continuity DB.
+        Excludes rejected shots, image_shots, video_shots, audio_shots, and assets by default.
         """
         tags_norm = [t.strip().lower() for t in (tags or []) if t.strip()]
         loc_norm = (location or "").strip().lower()
@@ -606,145 +1191,129 @@ class MovieContinuityDB:
         light_norm = (lighting or "").strip().lower()
 
         with self._connect() as conn:
-            shot_rows = conn.execute("SELECT * FROM shots").fetchall()
-            asset_rows = conn.execute("SELECT * FROM assets").fetchall()
+            if include_rejected:
+                shot_rows = conn.execute("SELECT * FROM shots").fetchall()
+                asset_rows = conn.execute("SELECT * FROM assets").fetchall()
+            else:
+                shot_rows = conn.execute(
+                    "SELECT * FROM shots WHERE COALESCE(approval_status, 'pending') != 'rejected'"
+                ).fetchall()
+                asset_rows = conn.execute(
+                    "SELECT * FROM assets WHERE COALESCE(approval_status, 'pending') != 'rejected'"
+                ).fetchall()
 
-        if not shot_rows:
-            return {"matched_shots": [], "matched_assets": []}
+            if not shot_rows:
+                return {"matched_shots": [], "matched_assets": []}
 
-        # Compute IDF across all shots
-        docs_tokens: List[List[str]] = []
-        df_counter: Counter = Counter()
-        for r in shot_rows:
-            toks = _tokenize(r["searchable_text"] or "")
-            docs_tokens.append(toks)
-            for ut in set(toks):
-                df_counter[ut] += 1
+            docs_tokens: List[List[str]] = []
+            df_counter: Counter = Counter()
+            for r in shot_rows:
+                toks = _tokenize(r["searchable_text"] or "")
+                docs_tokens.append(toks)
+                for ut in set(toks):
+                    df_counter[ut] += 1
 
-        num_docs = len(shot_rows)
-        query_tokens = _tokenize(
-            " ".join(
-                filter(None, [query, " ".join(tags_norm), loc_norm, angle_norm, light_norm])
+            num_docs = len(shot_rows)
+            query_tokens = _tokenize(
+                " ".join(filter(None, [query, " ".join(tags_norm), loc_norm, angle_norm, light_norm]))
             )
-        )
-        q_tf = Counter(query_tokens)
-        q_vec = {
-            tok: count * (math.log((1 + num_docs) / (1 + df_counter.get(tok, 0))) + 1.0)
-            for tok, count in q_tf.items()
-        }
-
-        scored_shots: List[Tuple[float, Dict[str, Any]]] = []
-        for idx, r in enumerate(shot_rows):
-            d_tf = Counter(docs_tokens[idx])
-            d_vec = {
-                tok: count
-                * (math.log((1 + num_docs) / (1 + df_counter.get(tok, 0))) + 1.0)
-                for tok, count in d_tf.items()
+            q_tf = Counter(query_tokens)
+            q_vec = {
+                tok: count * (math.log((1 + num_docs) / (1 + df_counter.get(tok, 0))) + 1.0)
+                for tok, count in q_tf.items()
             }
-            tfidf_sim = _cosine_similarity(q_vec, d_vec) if q_vec else 0.5
 
-            char_list = [t.lower() for t in json.loads(r["character_tags_json"] or "[]")]
-            prop_list = [t.lower() for t in json.loads(r["prop_tags_json"] or "[]")]
-            shot_loc = (r["location_tag"] or "").lower()
-            all_shot_tags = set(char_list + prop_list + ([shot_loc] if shot_loc else []))
+            scored_shots: List[Tuple[float, Dict[str, Any]]] = []
+            for idx, r in enumerate(shot_rows):
+                d_tf = Counter(docs_tokens[idx])
+                d_vec = {
+                    tok: count * (math.log((1 + num_docs) / (1 + df_counter.get(tok, 0))) + 1.0)
+                    for tok, count in d_tf.items()
+                }
+                tfidf_sim = _cosine_similarity(q_vec, d_vec) if q_vec else 0.5
 
-            tag_score = 0.0
-            if tags_norm:
-                matched_t = sum(1 for t in tags_norm if t in all_shot_tags)
-                tag_score = matched_t / len(tags_norm)
+                char_list = [t.lower() for t in json.loads(r["character_tags_json"] or "[]")]
+                prop_list = [t.lower() for t in json.loads(r["prop_tags_json"] or "[]")]
+                shot_loc = (r["location_tag"] or "").lower()
+                all_shot_tags = set(char_list + prop_list + ([shot_loc] if shot_loc else []))
 
-            filter_score = 0.0
-            filter_checks = 0
+                tag_score = 0.0
+                if tags_norm:
+                    matched_t = sum(1 for t in tags_norm if t in all_shot_tags)
+                    tag_score = matched_t / len(tags_norm)
+
+                filter_score = 0.0
+                filter_checks = 0
+                searchable_l = (r["searchable_text"] or "").lower()
+                if loc_norm:
+                    filter_checks += 1
+                    if loc_norm in shot_loc or loc_norm in searchable_l:
+                        filter_score += 1.0
+                if angle_norm:
+                    filter_checks += 1
+                    hay = f"{r['shot_type']} {r['camera_angle']} {searchable_l}".lower()
+                    if angle_norm in hay:
+                        filter_score += 1.0
+                if light_norm:
+                    filter_checks += 1
+                    hay = f"{r['lighting_vector']} {searchable_l}".lower()
+                    if light_norm in hay:
+                        filter_score += 1.0
+
+                norm_filter_score = (filter_score / filter_checks) if filter_checks > 0 else 0.5
+                hybrid_score = 0.50 * tfidf_sim + 0.30 * tag_score + 0.20 * norm_filter_score
+                if loc_norm and loc_norm not in shot_loc and loc_norm not in searchable_l:
+                    hybrid_score *= 0.25
+
+                images, videos, audios = self._fetch_shot_children(conn, r["shot_id"], include_rejected=include_rejected)
+                shot_record = {
+                    "shot_id": r["shot_id"],
+                    "scene_id": r["scene_id"],
+                    "shot_number": r["shot_number"],
+                    "shot_type": r["shot_type"],
+                    "relevance_score": round(hybrid_score, 4),
+                    "location_tag": r["location_tag"],
+                    "lighting_vector": r["lighting_vector"],
+                    "camera_angle": r["camera_angle"],
+                    "focal_length": r["focal_length"],
+                    "camera_motion": r["camera_motion"],
+                    "duration_seconds": r["duration_seconds"],
+                    "chained_from_shot_id": r["chained_from_shot_id"],
+                    "approval_status": r["approval_status"],
+                    "entities": {
+                        "characters": json.loads(r["character_tags_json"] or "[]"),
+                        "location": r["location_tag"],
+                        "props": json.loads(r["prop_tags_json"] or "[]"),
+                    },
+                    "image_shots": images,
+                    "video_shots": videos,
+                    "audio_shots": audios,
+                }
+                scored_shots.append((hybrid_score, shot_record))
+
+            scored_shots.sort(key=lambda x: x[0], reverse=True)
+            top_shots = [item[1] for item in scored_shots[:top_k]]
+
+            matched_assets = []
+            wanted_tags = set(tags_norm)
             if loc_norm:
-                filter_checks += 1
-                if loc_norm in shot_loc or loc_norm in (r["searchable_text"] or "").lower():
-                    filter_score += 1.0
-            if angle_norm:
-                filter_checks += 1
-                hay = f"{r['shot_type']} {r['camera_angle']} {r['Start_frame_prompt'] if 'Start_frame_prompt' in r.keys() else r['start_frame_prompt']} {r['veo_cinematographic_prompt']}".lower()
-                if angle_norm in hay:
-                    filter_score += 1.0
-            if light_norm:
-                filter_checks += 1
-                hay = f"{r['lighting_stage']} {r['lighting_vector']} {r['start_frame_prompt']}".lower()
-                if light_norm in hay:
-                    filter_score += 1.0
-
-            norm_filter_score = (
-                (filter_score / filter_checks) if filter_checks > 0 else 0.5
-            )
-
-            hybrid_score = (
-                0.50 * tfidf_sim + 0.30 * tag_score + 0.20 * norm_filter_score
-            )
-            # If user explicitly filtered by location and it did not match at all, penalize
-            if loc_norm and loc_norm not in shot_loc and loc_norm not in (r["searchable_text"] or "").lower():
-                hybrid_score *= 0.25
-
-            shot_record = {
-                "shot_id": r["shot_id"],
-                "scene_id": r["scene_id"],
-                "relevance_score": round(hybrid_score, 4),
-                "shot_type": r["shot_type"],
-                "camera_angle": r["camera_angle"],
-                "focal_length": r["focal_length"],
-                "camera_motion": r["camera_motion"],
-                "lighting_stage": r["lighting_stage"],
-                "lighting_vector": r["lighting_vector"],
-                "duration_seconds": r["duration_seconds"],
-                "primary_engine": r["primary_engine"],
-                "hybrid_recommendation": r["hybrid_recommendation"],
-                "chained_from_shot_id": r["chained_from_shot_id"],
-                "entities": {
-                    "characters": json.loads(r["character_tags_json"] or "[]"),
-                    "location": r["location_tag"],
-                    "props": json.loads(r["prop_tags_json"] or "[]"),
-                },
-                "media_links": {
-                    "start_frame_image_uri": r["start_frame_uri"],
-                    "end_frame_image_uri": r["end_frame_uri"],
-                    "rendered_video_uri": r["rendered_video_uri"],
-                    "veo_video_uri": r["veo_video_uri"],
-                    "omni_video_uri": r["omni_video_uri"],
-                },
-                "image_prompts": {
-                    "start_frame_prompt": r["start_frame_prompt"],
-                    "end_frame_prompt": r["end_frame_prompt"],
-                },
-                "video_prompts": {
-                    "veo_interpolation_prompt": r["veo_interpolation_prompt"],
-                    "veo_cinematographic_prompt": r["veo_cinematographic_prompt"],
-                    "omni_structured_prompt": json.loads(
-                        r["omni_structured_prompt_json"] or "{}"
-                    ),
-                },
-            }
-            scored_shots.append((hybrid_score, shot_record))
-
-        scored_shots.sort(key=lambda x: x[0], reverse=True)
-        top_shots = [item[1] for item in scored_shots[:top_k]]
-
-        # Also match relevant assets
-        matched_assets = []
-        wanted_tags = set(tags_norm)
-        if loc_norm:
-            wanted_tags.add(loc_norm)
-        for ar in asset_rows:
-            ft = (ar["flow_tag"] or "").lower()
-            if ft in wanted_tags or any(
-                wt in (ar["name"] or "").lower() for wt in wanted_tags
-            ):
-                matched_assets.append(
-                    {
-                        "asset_id": ar["asset_id"],
-                        "flow_tag": ar["flow_tag"],
-                        "category": ar["category"],
-                        "name": ar["name"],
-                        "appearance_state": ar["appearance_state"],
-                        "media_uri": ar["media_uri"],
-                        "locking_prompt": ar["locking_prompt"],
-                    }
-                )
+                wanted_tags.add(loc_norm)
+            for ar in asset_rows:
+                tag = (ar["asset_tag"] or ar["flow_tag"] or "").lower()
+                if tag in wanted_tags or any(wt in (ar["name"] or "").lower() for wt in wanted_tags):
+                    matched_assets.append(
+                        {
+                            "asset_id": ar["asset_id"],
+                            "asset_tag": ar["asset_tag"] or ar["flow_tag"],
+                            "category": ar["category"],
+                            "name": ar["name"],
+                            "appearance_state": ar["appearance_state"],
+                            "provider": ar["provider"],
+                            "provider_handle": ar["provider_handle"],
+                            "media_uri": ar["media_uri"],
+                            "locking_prompt": ar["locking_prompt"],
+                        }
+                    )
 
         return {
             "query": query,
@@ -760,66 +1329,514 @@ class MovieContinuityDB:
 
     def build_context_pack(
         self,
+        tags: Optional[List[str]] = None,
         location: Optional[str] = None,
-        characters: Optional[List[str]] = None,
-        props: Optional[List[str]] = None,
+        query: str = "",
+        top_k: int = 5,
     ) -> Dict[str, Any]:
-        """
-        Builds a pre-scene Continuity Context Pack containing all locked assets + media URIs
-        and all prior shots filmed in the target location or featuring the target characters/props.
-        """
-        tags = list(filter(None, (characters or []) + (props or [])))
-        search_res = self.rag_search(
-            query=" ".join(tags + ([location] if location else [])),
-            tags=tags,
-            location=location,
-            top_k=10,
-        )
+        """Builds a compact Continuity Context Pack for subagents."""
+        res = self.rag_search(query=query, tags=tags, location=location, top_k=top_k)
         return {
-            "continuity_context_pack": {
-                "target_location": location,
-                "target_characters": characters or [],
-                "target_props": props or [],
-                "locked_assets_and_media_uris": search_res["matched_assets"],
-                "historical_reference_shots": search_res["matched_shots"],
-            }
+            "continuity_pack_generated_at": datetime.now(timezone.utc).isoformat(),
+            "database_path": str(self.db_path),
+            "locked_assets": res["matched_assets"],
+            "prior_shots": [
+                {
+                    "shot_id": s["shot_id"],
+                    "scene_id": s["scene_id"],
+                    "shot_number": s["shot_number"],
+                    "shot_type": s["shot_type"],
+                    "location_tag": s["location_tag"],
+                    "lighting_vector": s["lighting_vector"],
+                    "camera_angle": s["camera_angle"],
+                    "focal_length": s["focal_length"],
+                    "image_shots": s["image_shots"],
+                    "video_shots": s["video_shots"],
+                    "audio_shots": s["audio_shots"],
+                }
+                for s in res["matched_shots"]
+            ],
         }
 
     def export_json_mirror(self) -> Path:
-        """
-        Writes a human-readable JSON mirror of the entire SQLite Continuity Database.
-        """
+        """Exports the normalized SQLite database to a human-readable JSON mirror."""
         with self._connect() as conn:
             assets = [dict(r) for r in conn.execute("SELECT * FROM assets ORDER BY category, asset_id").fetchall()]
             scenes = [dict(r) for r in conn.execute("SELECT * FROM scenes ORDER BY scene_id").fetchall()]
-            shots = [dict(r) for r in conn.execute("SELECT * FROM shots ORDER BY scene_id, shot_index").fetchall()]
+            shots = [dict(r) for r in conn.execute("SELECT * FROM shots ORDER BY scene_id, shot_number").fetchall()]
+            image_shots = [dict(r) for r in conn.execute("SELECT * FROM image_shots ORDER BY shot_id, frame_role, take_number").fetchall()]
+            video_shots = [dict(r) for r in conn.execute("SELECT * FROM video_shots ORDER BY shot_id, take_number").fetchall()]
+            video_refs = [dict(r) for r in conn.execute("SELECT * FROM video_shot_references ORDER BY video_shot_id, id").fetchall()]
+            audio_shots = [dict(r) for r in conn.execute("SELECT * FROM audio_shots ORDER BY shot_id, stem_type, take_number").fetchall()]
 
         for s in shots:
             s.pop("searchable_text", None)
-            for jkey in [
-                "character_tags_json",
-                "prop_tags_json",
-                "conditioning_assets_json",
-                "omni_structured_prompt_json",
-                "audio_stems_json",
-                "transition_json",
-            ]:
-                if jkey in s and s[jkey]:
-                    try:
-                        s[jkey.replace("_json", "")] = json.loads(s.pop(jkey))
-                    except Exception:
-                        pass
 
         mirror_payload = {
-            "database_path": str(self.db_path),
-            "total_assets": len(assets),
-            "total_scenes": len(scenes),
-            "total_shots": len(shots),
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "sqlite_source": str(self.db_path),
             "assets": assets,
             "scenes": scenes,
             "shots": shots,
+            "image_shots": image_shots,
+            "video_shots": video_shots,
+            "video_shot_references": video_refs,
+            "audio_shots": audio_shots,
         }
         self.json_mirror_path.write_text(
             json.dumps(mirror_payload, indent=2, ensure_ascii=False), encoding="utf-8"
         )
         return self.json_mirror_path
+
+    def update_record(
+        self,
+        record_type: str,
+        record_id: str,
+        approval_status: Optional[str] = None,
+        review_note: Optional[str] = None,
+        rejected_takes: Optional[List[str]] = None,
+        start_frame_uri: Optional[str] = None,
+        end_frame_uri: Optional[str] = None,
+        video_uri: Optional[str] = None,
+        media_uri: Optional[str] = None,
+        title: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Update approval status, review notes, or media URIs directly in SQLite."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            if record_type == "scene":
+                row = conn.execute("SELECT * FROM scenes WHERE scene_id = ?", (record_id,)).fetchone()
+                if not row:
+                    conn.execute(
+                        "INSERT INTO scenes (scene_id, narrative_title, updated_at) VALUES (?, ?, ?)",
+                        (record_id, title or record_id, now),
+                    )
+                elif title is not None:
+                    conn.execute(
+                        "UPDATE scenes SET narrative_title = ?, updated_at = ? WHERE scene_id = ?",
+                        (title, now, record_id),
+                    )
+                return dict(conn.execute("SELECT * FROM scenes WHERE scene_id = ?", (record_id,)).fetchone())
+
+            if record_type == "shot":
+                row = conn.execute("SELECT * FROM shots WHERE shot_id = ?", (record_id,)).fetchone()
+                if not row:
+                    scene_id = "_".join(record_id.split("_")[:2]) if "_" in record_id else "SCENE_01"
+                    idx_m = re.search(r"SHOT_(\d+)", record_id, re.I)
+                    shot_num = int(idx_m.group(1)) if idx_m else 1
+                    conn.execute(
+                        "INSERT OR IGNORE INTO scenes (scene_id, narrative_title, updated_at) VALUES (?, ?, ?)",
+                        (scene_id, scene_id, now),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO shots (shot_id, scene_id, shot_number, shot_type, approval_status, review_note, updated_at)
+                        VALUES (?, ?, ?, 'video', ?, ?, ?)
+                        """,
+                        (record_id, scene_id, shot_num, approval_status or "pending", review_note or "", now),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        UPDATE shots SET
+                          approval_status = COALESCE(?, approval_status),
+                          review_note = COALESCE(?, review_note),
+                          updated_at = ?
+                        WHERE shot_id = ?
+                        """,
+                        (approval_status, review_note, now, record_id),
+                    )
+                if start_frame_uri is not None:
+                    self.upsert_image_shot(conn, shot_id=record_id, frame_role="frame_0", image_path=start_frame_uri)
+                if end_frame_uri is not None:
+                    self.upsert_image_shot(conn, shot_id=record_id, frame_role="frame_N", image_path=end_frame_uri)
+                if video_uri is not None:
+                    self.upsert_video_shot(conn, shot_id=record_id, video_path=video_uri)
+                return dict(conn.execute("SELECT * FROM shots WHERE shot_id = ?", (record_id,)).fetchone())
+
+            if record_type == "image_shot":
+                row_id = int(record_id)
+                row = conn.execute("SELECT * FROM image_shots WHERE id = ?", (row_id,)).fetchone()
+                if not row:
+                    raise ValueError(f"image_shots row id={record_id} not found.")
+                if approval_status == "locked":
+                    conn.execute(
+                        "UPDATE image_shots SET approval_status = 'approved' WHERE shot_id = ? AND frame_role = ? AND id != ? AND approval_status = 'locked'",
+                        (row["shot_id"], row["frame_role"], row_id),
+                    )
+                conn.execute(
+                    """
+                    UPDATE image_shots SET
+                      approval_status = COALESCE(?, approval_status),
+                      review_note = COALESCE(?, review_note),
+                      image_path = COALESCE(?, image_path)
+                    WHERE id = ?
+                    """,
+                    (approval_status, review_note, media_uri, row_id),
+                )
+                return dict(conn.execute("SELECT * FROM image_shots WHERE id = ?", (row_id,)).fetchone())
+
+            if record_type == "video_shot":
+                row_id = int(record_id)
+                row = conn.execute("SELECT * FROM video_shots WHERE id = ?", (row_id,)).fetchone()
+                if not row:
+                    raise ValueError(f"video_shots row id={record_id} not found.")
+                if approval_status == "locked":
+                    conn.execute(
+                        "UPDATE video_shots SET approval_status = 'approved' WHERE shot_id = ? AND id != ? AND approval_status = 'locked'",
+                        (row["shot_id"], row_id),
+                    )
+                conn.execute(
+                    """
+                    UPDATE video_shots SET
+                      approval_status = COALESCE(?, approval_status),
+                      review_note = COALESCE(?, review_note),
+                      video_path = COALESCE(?, video_path)
+                    WHERE id = ?
+                    """,
+                    (approval_status, review_note, video_uri or media_uri, row_id),
+                )
+                return dict(conn.execute("SELECT * FROM video_shots WHERE id = ?", (row_id,)).fetchone())
+
+            if record_type == "audio_shot":
+                row_id = int(record_id)
+                row = conn.execute("SELECT * FROM audio_shots WHERE id = ?", (row_id,)).fetchone()
+                if not row:
+                    raise ValueError(f"audio_shots row id={record_id} not found.")
+                if approval_status == "locked":
+                    conn.execute(
+                        "UPDATE audio_shots SET approval_status = 'approved' WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = COALESCE(?, '') AND id != ? AND approval_status = 'locked'",
+                        (row["shot_id"], row["stem_type"], row["language"], row_id),
+                    )
+                conn.execute(
+                    """
+                    UPDATE audio_shots SET
+                      approval_status = COALESCE(?, approval_status),
+                      review_note = COALESCE(?, review_note),
+                      audio_path = COALESCE(?, audio_path)
+                    WHERE id = ?
+                    """,
+                    (approval_status, review_note, media_uri, row_id),
+                )
+                return dict(conn.execute("SELECT * FROM audio_shots WHERE id = ?", (row_id,)).fetchone())
+
+            if record_type == "asset":
+                row = conn.execute(
+                    "SELECT * FROM assets WHERE asset_id = ? OR asset_tag = ? OR flow_tag = ?",
+                    (record_id, record_id, record_id),
+                ).fetchone()
+                rej_json = json.dumps(rejected_takes, ensure_ascii=False) if rejected_takes is not None else None
+                if not row:
+                    tag = record_id if record_id.startswith("@") else f"@{record_id.lower()}"
+                    cat = "prop" if "prop" in record_id.lower() else ("location" if "loc" in record_id.lower() else "character")
+                    conn.execute(
+                        """
+                        INSERT INTO assets (asset_id, asset_tag, flow_tag, category, name, media_uri, approval_status, review_note, rejected_takes_json, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (record_id, tag, tag, cat, title or record_id, media_uri, approval_status or "pending", review_note or "", rej_json or "[]", now),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        UPDATE assets SET
+                          approval_status = COALESCE(?, approval_status),
+                          review_note = COALESCE(?, review_note),
+                          rejected_takes_json = COALESCE(?, rejected_takes_json),
+                          media_uri = COALESCE(?, media_uri),
+                          updated_at = ?
+                        WHERE asset_id = ?
+                        """,
+                        (approval_status, review_note, rej_json, media_uri, now, row["asset_id"]),
+                    )
+                return dict(conn.execute("SELECT * FROM assets WHERE asset_id = ? OR asset_tag = ?", (record_id, record_id)).fetchone())
+
+        raise ValueError(f"Unsupported record_type: {record_type}")
+
+    def find_dependents(self, target_table: str, target_id: str) -> List[Dict[str, Any]]:
+        """
+        Discover all downstream dependents in topological regeneration order
+        (image_shots -> video_shots -> chained shots) by querying foreign keys and tags.
+        """
+        deps: List[Dict[str, Any]] = []
+        seen = set()
+
+        def _add(table: str, row_id: Any, shot_id: str, reason: str, approval_status: str = "pending") -> None:
+            key = (table, str(row_id))
+            if key in seen:
+                return
+            seen.add(key)
+            deps.append(
+                {
+                    "table": table,
+                    "id": str(row_id),
+                    "shot_id": shot_id,
+                    "reason": reason,
+                    "approval_status": approval_status or "pending",
+                }
+            )
+
+        with self._connect() as conn:
+            t = target_table.lower()
+            if t == "image_shot":
+                img = conn.execute("SELECT * FROM image_shots WHERE id = ?", (int(target_id),)).fetchone()
+                if not img:
+                    return []
+                sid = img["shot_id"]
+                if img["frame_role"] == "frame_0":
+                    for fn in conn.execute(
+                        "SELECT id, shot_id, approval_status FROM image_shots WHERE shot_id = ? AND frame_role = 'frame_N'",
+                        (sid,),
+                    ).fetchall():
+                        _add("image_shot", fn["id"], fn["shot_id"], f"frame_N Delta-Edit anchored on frame_0 #{target_id}", fn["approval_status"])
+                for vs in conn.execute(
+                    """
+                    SELECT DISTINCT v.id, v.shot_id, v.approval_status
+                    FROM video_shots v
+                    LEFT JOIN video_shot_references r ON r.video_shot_id = v.id
+                    WHERE v.first_image_shot_id = ? OR v.last_image_shot_id = ? OR r.image_shot_id = ?
+                    """,
+                    (int(target_id), int(target_id), int(target_id)),
+                ).fetchall():
+                    _add("video_shot", vs["id"], vs["shot_id"], f"video_shot conditioned on image_shot #{target_id}", vs["approval_status"])
+                for ch in conn.execute(
+                    "SELECT shot_id, approval_status FROM shots WHERE chained_from_shot_id = ?",
+                    (sid,),
+                ).fetchall():
+                    _add("shot", ch["shot_id"], ch["shot_id"], f"chained from {sid}", ch["approval_status"])
+
+            elif t == "asset":
+                arow = conn.execute(
+                    "SELECT * FROM assets WHERE asset_id = ? OR asset_tag = ?",
+                    (target_id, target_id),
+                ).fetchone()
+                if not arow:
+                    return []
+                aid = arow["asset_id"]
+                atag = arow["asset_tag"] or ""
+                for vs in conn.execute(
+                    """
+                    SELECT DISTINCT v.id, v.shot_id, v.approval_status
+                    FROM video_shots v
+                    JOIN video_shot_references r ON r.video_shot_id = v.id
+                    WHERE r.asset_id = ?
+                    """,
+                    (aid,),
+                ).fetchall():
+                    _add("video_shot", vs["id"], vs["shot_id"], f"video_shot references asset {aid}", vs["approval_status"])
+                if atag:
+                    for sh in conn.execute("SELECT shot_id, location_tag, character_tags_json, prop_tags_json, approval_status FROM shots").fetchall():
+                        tags_str = f"{sh['location_tag']} {sh['character_tags_json']} {sh['prop_tags_json']}".lower()
+                        if atag.lower() in tags_str:
+                            for im in conn.execute("SELECT id, shot_id, approval_status FROM image_shots WHERE shot_id = ?", (sh["shot_id"],)).fetchall():
+                                _add("image_shot", im["id"], im["shot_id"], f"shot uses asset {atag}", im["approval_status"])
+                            for vs in conn.execute("SELECT id, shot_id, approval_status FROM video_shots WHERE shot_id = ?", (sh["shot_id"],)).fetchall():
+                                _add("video_shot", vs["id"], vs["shot_id"], f"shot uses asset {atag}", vs["approval_status"])
+
+            elif t == "shot":
+                for im in conn.execute("SELECT id, shot_id, approval_status FROM image_shots WHERE shot_id = ?", (target_id,)).fetchall():
+                    _add("image_shot", im["id"], im["shot_id"], f"child image of {target_id}", im["approval_status"])
+                for vs in conn.execute("SELECT id, shot_id, approval_status FROM video_shots WHERE shot_id = ?", (target_id,)).fetchall():
+                    _add("video_shot", vs["id"], vs["shot_id"], f"child video of {target_id}", vs["approval_status"])
+                for au in conn.execute("SELECT id, shot_id, approval_status FROM audio_shots WHERE shot_id = ?", (target_id,)).fetchall():
+                    _add("audio_shot", au["id"], au["shot_id"], f"child audio of {target_id}", au["approval_status"])
+                for ch in conn.execute("SELECT shot_id, approval_status FROM shots WHERE chained_from_shot_id = ?", (target_id,)).fetchall():
+                    _add("shot", ch["shot_id"], ch["shot_id"], f"chained from {target_id}", ch["approval_status"])
+
+        return deps
+
+    def add_signal(
+        self,
+        target_table: str,
+        target_id: str,
+        scene_id: str = "",
+        shot_id: Optional[str] = None,
+        signal_type: str = "regenerate",
+        instruction: str = "",
+    ) -> Dict[str, Any]:
+        """Insert a human-to-agent signal into the signals queue table."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            resolved_scene = scene_id
+            resolved_shot = shot_id
+            if not resolved_shot and target_table in ("image_shot", "video_shot", "audio_shot"):
+                tbl = {"image_shot": "image_shots", "video_shot": "video_shots", "audio_shot": "audio_shots"}[target_table]
+                row = conn.execute(f"SELECT shot_id FROM {tbl} WHERE id = ?", (int(target_id),)).fetchone()
+                if row:
+                    resolved_shot = row["shot_id"]
+            elif not resolved_shot and target_table == "shot":
+                resolved_shot = target_id
+
+            if not resolved_scene and resolved_shot:
+                srow = conn.execute("SELECT scene_id FROM shots WHERE shot_id = ?", (resolved_shot,)).fetchone()
+                if srow:
+                    resolved_scene = srow["scene_id"]
+
+            cur = conn.execute(
+                """
+                INSERT INTO signals (scene_id, shot_id, target_table, target_id, signal_type, instruction, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (resolved_scene or "", resolved_shot, target_table, str(target_id), signal_type, instruction, now),
+            )
+            sig = dict(conn.execute("SELECT * FROM signals WHERE id = ?", (cur.lastrowid,)).fetchone())
+        sig["dependents"] = self.find_dependents(sig["target_table"], sig["target_id"])
+        return sig
+
+    def list_signals(self, shot_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Return all pending signals ordered oldest-first, enriched with DB-discovered dependents."""
+        with self._connect() as conn:
+            if shot_id:
+                rows = conn.execute("SELECT * FROM signals WHERE shot_id = ? ORDER BY id ASC", (shot_id,)).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM signals ORDER BY id ASC").fetchall()
+            signals = [dict(r) for r in rows]
+        for sig in signals:
+            sig["dependents"] = self.find_dependents(sig["target_table"], sig["target_id"])
+        return signals
+
+    def delete_signal(self, signal_id: int) -> Dict[str, Any]:
+        """Delete an executed signal from the signals queue."""
+        with self._connect() as conn:
+            conn.execute("DELETE FROM signals WHERE id = ?", (int(signal_id),))
+        return {"deleted": True, "id": int(signal_id)}
+
+    def add_audio_take(
+        self,
+        shot_id: str,
+        audio_path: str,
+        language: str = "en",
+        stem_type: str = "DX",
+        provider: str = "human_mic",
+        model: str = "human_mic",
+        prompt: str = "",
+        approval_status: str = "locked",
+    ) -> Dict[str, Any]:
+        """Insert a new audio take (e.g. human mic recording) and enforce single-lock per (shot_id, stem_type, language)."""
+        now = datetime.now(timezone.utc).isoformat()
+        lang_norm = (language or "en").strip().lower()
+        stem_norm = (stem_type or "DX").strip().upper()
+        with self._connect() as conn:
+            scene_id = "_".join(shot_id.split("_")[:2]) if "_" in shot_id else "SCENE_01"
+            idx_m = re.search(r"SHOT_(\d+)", shot_id, re.I)
+            shot_num = int(idx_m.group(1)) if idx_m else 1
+            conn.execute(
+                "INSERT OR IGNORE INTO scenes (scene_id, narrative_title, updated_at) VALUES (?, ?, ?)",
+                (scene_id, scene_id, now),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO shots (shot_id, scene_id, shot_number, shot_type, updated_at) VALUES (?, ?, ?, 'video', ?)",
+                (shot_id, scene_id, shot_num, now),
+            )
+            max_row = conn.execute(
+                "SELECT COALESCE(MAX(take_number), 0) AS m FROM audio_shots WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = ?",
+                (shot_id, stem_norm, lang_norm),
+            ).fetchone()
+            next_take = int(max_row["m"]) + 1
+            if approval_status == "locked":
+                conn.execute(
+                    "UPDATE audio_shots SET approval_status = 'approved' WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = ? AND approval_status = 'locked'",
+                    (shot_id, stem_norm, lang_norm),
+                )
+            cur = conn.execute(
+                """
+                INSERT INTO audio_shots (
+                    shot_id, stem_type, language, take_number, provider, model, prompt,
+                    audio_path, approval_status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (shot_id, stem_norm, lang_norm, next_take, provider, model, prompt, audio_path, approval_status, now),
+            )
+            row = dict(conn.execute("SELECT * FROM audio_shots WHERE id = ?", (cur.lastrowid,)).fetchone())
+        return row
+
+    def query_dashboard(self, query: str = "", status_filter: str = "all") -> Dict[str, Any]:
+        """Return full normalized DB snapshot + optional RAG search matches for the Studio DB Visualizer."""
+        with self._connect() as conn:
+            assets = [dict(r) for r in conn.execute("SELECT * FROM assets ORDER BY category, asset_id").fetchall()]
+            scenes = [dict(r) for r in conn.execute("SELECT * FROM scenes ORDER BY scene_id").fetchall()]
+            shots = [dict(r) for r in conn.execute("SELECT * FROM shots ORDER BY scene_id, shot_number, shot_id").fetchall()]
+            image_shots = [dict(r) for r in conn.execute("SELECT * FROM image_shots ORDER BY shot_id, frame_role, take_number, id").fetchall()]
+            video_shots = [dict(r) for r in conn.execute("SELECT * FROM video_shots ORDER BY shot_id, take_number, id").fetchall()]
+            audio_shots = [dict(r) for r in conn.execute("SELECT * FROM audio_shots ORDER BY shot_id, stem_type, take_number, id").fetchall()]
+            video_refs = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT r.*, img.image_path AS ref_image_path, img.frame_role AS ref_frame_role,
+                           ast.asset_tag AS ref_asset_tag, ast.name AS ref_asset_name
+                    FROM video_shot_references r
+                    LEFT JOIN image_shots img ON r.image_shot_id = img.id
+                    LEFT JOIN assets ast ON r.asset_id = ast.asset_id
+                    ORDER BY r.video_shot_id, r.id
+                    """
+                ).fetchall()
+            ]
+
+        refs_by_video: Dict[int, List[Dict[str, Any]]] = {}
+        for ref in video_refs:
+            refs_by_video.setdefault(ref["video_shot_id"], []).append(ref)
+        for v in video_shots:
+            v["references"] = refs_by_video.get(v["id"], [])
+
+        shots_by_scene: Dict[str, List[str]] = {}
+        for sh in shots:
+            shots_by_scene.setdefault(sh["scene_id"], []).append(sh["shot_id"])
+            sh.pop("searchable_text", None)
+            for jkey in ["character_tags_json", "prop_tags_json", "transition_json"]:
+                if jkey in sh and sh[jkey]:
+                    try:
+                        sh[jkey.replace("_json", "")] = json.loads(sh[jkey])
+                    except Exception:
+                        pass
+        for sc in scenes:
+            sc["shot_ids"] = shots_by_scene.get(sc["scene_id"], [])
+
+        for a in assets:
+            if not a.get("asset_tag") and a.get("flow_tag"):
+                a["asset_tag"] = a["flow_tag"]
+            if a.get("rejected_takes_json"):
+                try:
+                    a["rejected_takes"] = json.loads(a["rejected_takes_json"])
+                except Exception:
+                    a["rejected_takes"] = []
+
+        if status_filter and status_filter != "all":
+            assets = [a for a in assets if (a.get("approval_status") or "pending") == status_filter]
+            shots = [sh for sh in shots if (sh.get("approval_status") or "pending") == status_filter]
+            image_shots = [im for im in image_shots if (im.get("approval_status") or "pending") == status_filter]
+            video_shots = [vi for vi in video_shots if (vi.get("approval_status") or "pending") == status_filter]
+            audio_shots = [au for au in audio_shots if (au.get("approval_status") or "pending") == status_filter]
+
+        search_results = None
+        if query.strip():
+            search_results = self.rag_search(query=query.strip(), top_k=15)
+
+        signals = self.list_signals()
+        all_items = shots + image_shots + video_shots + audio_shots + assets
+        stats = {
+            "total_assets": len(assets),
+            "total_scenes": len(scenes),
+            "total_shots": len(shots),
+            "total_image_shots": len(image_shots),
+            "total_video_shots": len(video_shots),
+            "total_audio_shots": len(audio_shots),
+            "total_signals": len(signals),
+            "approved": sum(1 for x in all_items if x.get("approval_status") == "approved"),
+            "locked": sum(1 for x in all_items if x.get("approval_status") == "locked"),
+            "rejected": sum(1 for x in all_items if x.get("approval_status") == "rejected"),
+            "pending": sum(1 for x in all_items if (x.get("approval_status") or "pending") == "pending"),
+        }
+
+        return {
+            "database_path": str(self.db_path),
+            "stats": stats,
+            "assets": assets,
+            "scenes": scenes,
+            "shots": shots,
+            "image_shots": image_shots,
+            "video_shots": video_shots,
+            "audio_shots": audio_shots,
+            "signals": signals,
+            "search_results": search_results,
+        }

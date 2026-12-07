@@ -1,11 +1,11 @@
 ---
 name: continuity-rag-memory
-description: Query and update the Movie Continuity RAG Database (movie_memory.db & movie_memory_db.json) to retrieve historical prompts, character/prop appearance states, prior location shots, and linked rendered images/videos across scenes for long-horizon consistency.
+description: Query and update the Movie Continuity RAG Database (movie_memory.db SQLite) directly to retrieve historical prompts, character/prop appearance states, prior location shots, and linked rendered images/videos across scenes for long-horizon consistency.
 ---
 
 # Movie Continuity RAG Memory Skill
 
-This skill governs how production agents interact with the **Movie Continuity RAG Database** (`.agents/tools/studio_toolkit/memory_db.py`) to guarantee long-range visual, spatial, and prompt consistency across an entire multi-scene film.
+This skill governs how production agents interact directly with the **Movie Continuity RAG SQLite Database** (`.agents/tools/studio_toolkit/cli.py` / `memory_db.py`) to guarantee long-range visual, spatial, and prompt consistency across an entire multi-scene film. Agents **always query `movie_memory.db` (SQLite) directly** via `cli.py rag-search` and `cli.py rag-context-pack`; JSON export (`cli.py db-export-json`) is strictly for human inspection.
 
 This skill provides persistent visual and prompt memory across scenes for long-horizon consistency.
 1. **Every locked Asset (`@char_*`, `@loc_*`, `@prop_*`, `@voice_*`)**, its appearance-state variants, its locking prompt, and the file path (`media_uri`) to its rendered reference sheet or audio file.
@@ -58,10 +58,10 @@ Whenever a scene manifest or master JSON is created or updated:
 ```bash
 python3 .agents/tools/studio_toolkit/cli.py db-ingest <manifest_or_project.json> --db ./movie_memory.db
 ```
-This automatically updates both `./movie_memory.db` (SQLite FTS5 + TF-IDF index) and `./movie_memory_db.json` (human-readable JSON mirror).
+This updates `./movie_memory.db` (SQLite FTS5 + TF-IDF index) directly for agent queries. (To export a human-readable snapshot for manual review, run `cli.py db-export-json --db ./movie_memory.db`.)
 
-### B. Link Actual Rendered Images (`Frame 0`, `Frame N`, Asset Sheets) & Videos
-Whenever an image generator (Nano Banana Pro / Imagen 3) or video generator (Veo 3.1 / Gemini Omni) renders an actual file, link it permanently to its shot or asset record:
+### B. Link Actual Rendered Images (`Frame 0`, `Frame N`, Asset Sheets) & Videos (Auto-Locked Latest Generation)
+`movie_memory.db` is the **sole source of truth** (do not use `STUDIO_TRUTH.json` or `truth-*` commands). Whenever an image generator (Nano Banana Pro / Imagen 3), video generator (Veo 3.1 / Gemini Omni), or audio generator renders a QA-verified file, link it immediately to its shot or asset record in `movie_memory.db`—the **latest generation is automatically assumed `approved` and `locked`** unless the user changes it later or queues a signal in `signals`:
 ```bash
 python3 .agents/tools/studio_toolkit/cli.py db-link-media \
   --db ./movie_memory.db \

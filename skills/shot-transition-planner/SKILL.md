@@ -1,27 +1,26 @@
 ---
 name: shot-transition-planner
-description: Deconstruct continuous narrative scenes into micro-shots strictly under the 10-second generative limit. Plans Motivated Cuts-on-Action, Shot-Reverse-Shot dialogue cycles, First-and-Last Frame interpolation pairs, audio J/L-cuts, and Veo 3.1 compound timestamp sequences.
+description: Deconstruct continuous narrative scenes into micro-shots bounded by the active video model's max_duration_sec window (e.g., 8-10s Veo 3.1 / Omni 1.1, 15s Omni 1.2, 30s Seedance). Plans Motivated Cuts-on-Action, Shot-Reverse-Shot cycles, First-and-Last Frame interpolation, smooth cross-dissolves, audio J/L-cuts, and compound timestamp sequences.
 ---
 
 # Shot Decomposition & Continuity Transition Planning Skill
 
-This skill solves the single-clip temporal degradation and 10-second generation ceiling of video diffusion models (Google Veo 3.1 and Gemini Omni Flash) by deconstructing scenes into micro-shots governed by classical continuity editing principles.
+This skill solves temporal degradation and single-clip duration ceilings by decomposing scenes into motivated micro-shots governed by classical continuity editing principles and **the active video model's `max_duration_sec`** (read from `model_registry.json` and the active `video-prompting_<model_group>` skill—never hardcoded to one provider).
 
 
-## 1. The 10-Second Constraint & Visual Pacing Rules
+## 1. Model-Bound Duration Window & Visual Pacing Rules
 
-Video models exhibit spatial crawling, background melting, and anatomical decay when tasked with rendering continuous sequences longer than 10 seconds. Narrative scenes must be systematically broken down into motivated micro-shots matching human visual comprehension:
+Each video model has its own temporal coherence ceiling (`max_duration_sec` in `model_registry.json`, e.g., `10.0s` for `Omni 1.1 Flash` / `Veo 3.1`, `15.0s` for `Omni 1.2`, `30.0s` for future `Seedance`). Decompose scenes into motivated shots within that active model's window:
 
 | Shot Classification | Recommended Duration | Pacing & Model Rationales |
 | :--- | :--- | :--- |
-| **Establishing & Wide Shots** | **3 to 5 seconds** | Orients geography and mood. Holding beyond 5s without camera velocity induces background warping. |
-| **Medium Action Shots** | **4 to 6 seconds** | Captures a singular, focused kinetic behavior (entering, sitting, reaching). |
-| **Close-Up Reaction Shots** | **2 to 4 seconds** | Tight ocular and facial performances. Brief timing prevents diffusion drift into unnatural grimaces. |
-| **Macro & Prop Inserts** | **2 to 3 seconds** | Focuses on high-density mechanical interactions (turning keys, clicking levers). Maximizes stability. |
+| **Establishing & Wide Shots** | **3 to 5 seconds** | Orients geography and mood without background warping. |
+| **Medium Action Shots** | **4 to 8 seconds** | Captures a focused kinetic behavior (entering, sitting, reaching). |
+| **Close-Up Reaction Shots** | **2 to 5 seconds** | Tight ocular and facial performances; brief timing prevents drift. |
+| **Multi-Beat / Extended Dialogue** | **Up to `active_model.max_duration_sec`** | Use `10–15s` on `Omni 1.2` or up to `30s` on `Seedance` when sustained acting or dialogue benefits from fewer cuts. |
+| **Macro & Prop Inserts** | **2 to 4 seconds** | Focuses on high-density UI or prop interactions. Maximizes stability. |
 
-*Hard Rule: No individual shot duration may exceed 10.0 seconds under any circumstance.*
-
-**Engine durations in Google Flow:** `Omni 1.1 Flash` renders `4/6/8/10s`; `Veo 3.1` renders a **fixed 8s**. Budget Veo shots at 8 s and trim in assembly, or route shorter shots to Omni.
+*Hard Rule: Never exceed `active_model.max_duration_sec` from `model_registry.json` for the target shot's `video_model`.*
 
 ### Per-Shot Content Budget (applies to every genre)
 - **One camera move** (named explicitly), **one main action** with a visible beginning and end, **one location**.
@@ -38,6 +37,7 @@ For every pair of adjacent shots, declare the join type in `transition_to_next`.
 | **Deliberate Cut** (cut-on-action, reverse angle, jump cut) | Different angle or shot size; continuity of eyelines, screen direction, wardrobe, and prop state. |
 | **Cutaway / B-roll Insert** | Hands-free prop/environment insert placed via `flow_assemble` `inserts`. Hides time jumps and `likeness`-mode jumps. |
 | **Keyframed Transition** (`first_frame` + `last_frame`) | Two pre-approved stills; use for whip-pan, before/after, match-cut, seamless loop. |
+| **Smooth Cross-Dissolve** (`xfade=transition=fade`, `0.25–0.35s`) | Default intra-scene join between different camera angles/color tones when a hard cut feels abrupt; pair with `acrossfade` on room tone and calm end-frame holds (`tpad`) if natural `1.0x` V.O. needs extra breathing room. |
 
 ## 2. Transition Mechanics Taxonomy
 
@@ -89,3 +89,26 @@ Offset audio by **12 to 24 frames (0.5 to 1.0 second)** relative to visual cuts:
 - **J-Cut**: Incoming dialogue or sound effect begins playing before the video cuts to the new shot.
 - **L-Cut**: Dialogue from the previous shot continues over the incoming reaction shot.
 - Continuous audio streams fool the human ear into experiencing successive AI clips as a continuous reality.
+
+---
+
+## 3. Inter-Scene Transition Audit & Selection (`Scene N-1` → `Scene N`)
+
+Never blindly stitch scenes with a generic `0.25s` fade. Before assembling any multi-scene cut, inspect the boundary between **Scene $N-1$** and **Scene $N$** and select the cleanest transition method:
+
+### Step 1: Mandatory Boundary Inspection
+Resolve the locked final shot of Scene $N-1$ and the locked opening shot of Scene $N$ from `movie_memory.db`, extract the **exact last frame of Scene $N-1$** and **exact first frame of Scene $N$** (`ffmpeg` or locked keyframe stills), and inspect them side-by-side for:
+1. **Camera & Spatial Geometry:** Same room/lens/posture (match-cut candidate) vs. different framing/angle vs. completely new location/character.
+2. **Lighting & Palette Shift:** Time-of-day jump (day → dusk → night) or sudden UI color-pop contrast.
+3. **Action, Gaze & UI Continuity:** Whether a prop/UI element (`SESSION ERROR`, notification, mug) or gaze direction carries across the boundary.
+4. **Audio Momentum:** Dialogue tail clearance, incoming room-tone shift, or SFX bridge opportunity.
+
+### Step 2: Choose the Perfect Transition
+
+| Boundary Condition (`N-1` End vs. `N` Start) | Recommended Transition | Implementation |
+| :--- | :--- | :--- |
+| **Matched framing/location** (e.g., `4:15 PM` → `8:30 PM` dusk-to-night) | **Matched-Geometry Dissolve** (`0.30–0.45s`) | `ffmpeg` `xfade=transition=fade` + `acrossfade` room tone; align framing beforehand so furniture/desk edges don't ghost. |
+| **Major time jump or emotional/act reset** | **Dip-to-Black / Color-Flash** (`0.35–0.60s`) | `ffmpeg` `xfade=transition=fadeblack` (or `fadewhite` / brief `0.2s` hold) + `J-cut` incoming ambience. |
+| **Perspective or screen-to-room shift** (e.g., macro UI → wide desk) | **Directional Wipe / Smooth Slide** (`0.25–0.35s`) | `ffmpeg` `xfade=transition=smoothleft` / `wipeleft` / `slideright` + `J/L-cut` (`0.35–0.75s`) audio overlap. |
+| **Mismatched geometry, abrupt jump, or stylized time/topic jump** | **Remotion Motion-Comic Bridge** (`0.4–1.0s`) | Use **Remotion** (`remotion-create` / `remotion-markup` / `remotion-render` at `1280x720`, `24 fps`) to render a crisp motion-graphic bridge: comic panel swipe, clock/time-of-day card (`1:00 PM`, `4:15 PM`), spring-eased zoom/pan with motion blur, or UI terminal wipe. |
+| **Needs continuous physical/camera motion between two distinct stills** | **Hyper-Frames Interpolation Bridge** (`0.8–1.5s`) | Generate a dedicated `first_frame` (last frame of Scene $N-1$) → `last_frame` (first frame of Scene $N$) hyper-frame clip (or `0`-credit intermediate whip-pan/zoom keyframe) and trim cleanly at the join. |

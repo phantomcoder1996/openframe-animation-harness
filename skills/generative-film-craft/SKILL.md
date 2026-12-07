@@ -7,7 +7,7 @@ description: Field-tested rules for how generative video models (Veo 3.1, Gemini
 
 This skill holds the craft learnings that apply to **every** production in this studio, whatever the genre, art style, or runtime (anime short, stylized 3D feature, photoreal drama, music video, product film). Other skills tell you *what* to write. This one tells you how the models will **misread** it and how to write so they don't.
 
-> Every downstream skill (`veo-omni-prompt-builder`, `shot-keyframe-builder`, `shot-transition-planner`, `narrative-drama-twists`, `natural-dialogue-screenplay`, the locking skills, and `soundstage-designer`) must follow these rules. If a rule here conflicts with an older example elsewhere, **this skill wins**.
+> Every downstream skill (`shot-transition-planner`, `shot-keyframe-builder`, `character-locking`, `location-locking`, `hero-prop-locking`, and any active `video-prompting_<model_group>` skill) must follow these rules. If a rule here conflicts with an older example elsewhere, **this skill wins**.
 
 ---
 
@@ -114,10 +114,10 @@ Structured templates (Omni `[GOAL] … [LOCK STACK]`, Veo interpolation) may lab
 1. `flow_status`: confirm session, project, and credits before planning.
 2. Lock characters, locations, props, and every keyframe as **0-credit stills** (Nano Banana; `flow_agent_images` batches up to 50). Iterate composition, wardrobe, and light while it's free.
 3. Plan the whole sequence in **one `flow_generate` call** so `scene-01…N` numbering and `chain_previous` / `reference_previous` resolve cleanly.
-4. Draft on the cheapest model that answers the question; finalize on the expensive one. Indicative Flow pricing (verify with `flow_status`):
-   - `Omni 1.1 Flash`: 4/6/8/10 s. 360p = 4/5/6/7 credits, 720p = 7/10/12/15 credits. Best default for drafts and frame-to-frame transitions.
-   - `Veo 3.1`: fixed 8 s. Lite 10, Fast 20, Quality 100 (raise `max_credits`).
-   - `Nano Banana` stills: 0 credits.
+4. Draft on the cheapest model that answers the question; finalize on the expensive one. Always verify live Flow model labels and credit quotes via `flow_status`:
+   - `Omni Flash` (`Omni 1.2 Flash` / `Omni 1.1 Flash`): 4/6/8/10 s (or extended via Flow Agent). Indicative `360p` = 4/5/6/7 credits, `720p` = 7/10/12/15 credits. Best default for drafts, dialogue beats, and frame-to-frame transitions.
+   - `Veo 3.1`: fixed 8 s. `Veo 3.1 - Lite` (10 credits), `Veo 3.1 - Fast` (20 credits), `Veo 3.1 - Quality` (100 credits; raise `max_credits`).
+   - `Nano Banana` stills: 0 credits (`Nano Banana` latest, e.g. `2.1` / `2`, `Nano Banana Pro`, `Nano Banana 2 Lite`; `flow-mcp` auto-selects the newest non-Lite version by default).
 5. Always set `max_credits`; poll with `flow_wait`; recover with `flow_download`, never by paying twice.
 
 ---

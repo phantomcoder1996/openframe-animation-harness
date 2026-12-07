@@ -4,6 +4,8 @@ and Dual-Engine (Omni + Veo) Production Packaging.
 Zero external dependencies (uses standard library only).
 """
 
+import json
+from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 # Schemas and Validation Rules
@@ -13,6 +15,33 @@ ALLOWED_ENGINES = [
     "Gemini Omni Flash",
     "Hybrid (Veo 3.1 + Gemini Omni Flash)",
 ]
+
+
+def _load_model_durations() -> Dict[str, float]:
+    """Load per-model max_duration_sec from model_registry.json when present."""
+    registry_path = Path(__file__).resolve().parents[2] / "model_registry.json"
+    if not registry_path.exists():
+        return {}
+    try:
+        data = json.loads(registry_path.read_text(encoding="utf-8"))
+        return {
+            k: float(v["max_duration_sec"])
+            for k, v in data.get("models", {}).items()
+            if "max_duration_sec" in v
+        }
+    except Exception:
+        return {}
+
+
+def _resolve_shot_max_duration(shot: Dict[str, Any], registry_durations: Dict[str, float]) -> float:
+    """Resolve the active model's duration ceiling for a shot (never hardcoded to Flow)."""
+    video_model = str(shot.get("video_model") or "").strip().lower()
+    if video_model and video_model in registry_durations:
+        return registry_durations[video_model]
+    engine = str(shot.get("primary_engine") or "").lower()
+    if "omni 1.2" in engine or "omni-1.2" in engine:
+        return registry_durations.get("omni-1.2", 15.0)
+    return MAX_SHOT_DURATION_SECONDS
 
 
 def validate_scene_manifest(
@@ -46,16 +75,18 @@ def validate_scene_manifest(
         errors.append(f"[{scene_id}] 'shot_sequence' must be a non-empty list.")
         return errors
 
+    registry_durations = _load_model_durations()
     for idx, shot in enumerate(shot_seq):
         shot_id = shot.get("shot_id", f"SHOT_{idx+1}")
         duration = shot.get("duration_seconds", 0)
+        shot_ceiling = _resolve_shot_max_duration(shot, registry_durations)
 
-        # 10s generation limit rule
+        # Model-bound generation limit rule
         if duration <= 0:
             errors.append(f"[{scene_id} -> {shot_id}] Duration must be greater than 0.")
-        elif duration > MAX_SHOT_DURATION_SECONDS:
+        elif duration > shot_ceiling:
             errors.append(
-                f"[{scene_id} -> {shot_id}] Duration {duration}s exceeds 10.0s generative model ceiling!"
+                f"[{scene_id} -> {shot_id}] Duration {duration}s exceeds active model ceiling ({shot_ceiling}s)!"
             )
 
         engine = shot.get("primary_engine")

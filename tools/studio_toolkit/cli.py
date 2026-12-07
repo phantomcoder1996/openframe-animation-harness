@@ -11,9 +11,12 @@ Usage:
 
 import argparse
 import json
+import re
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Dict, List, Tuple
 
 try:
     from .exporter import export_production_package
@@ -213,6 +216,7 @@ def cmd_rag_context_pack(args):
 
 def cmd_db_link_media(args):
     db = MovieContinuityDB(Path(args.db))
+    meta = json.loads(args.metadata_json) if args.metadata_json else None
     res = db.link_media(
         shot_id=args.shot_id,
         asset_id=args.asset_id,
@@ -222,6 +226,10 @@ def cmd_db_link_media(args):
         veo_video_uri=args.veo_video,
         omni_video_uri=args.omni_video,
         media_uri=args.media_uri,
+        credits=args.credits,
+        model=args.model,
+        provider_handle=args.provider_handle,
+        metadata=meta,
     )
     print(json.dumps(res, indent=2, ensure_ascii=False))
 
@@ -254,11 +262,10 @@ def cmd_init(args):
     # 2. Copy templates if plugin/source templates exist
     # Look for templates relative to this cli.py
     current_file = Path(__file__).resolve()
-    # If in plugin root: tools/studio_toolkit/cli.py -> parent.parent is plugin root
-    # If in .agents: .agents/tools/studio_toolkit/cli.py -> parent.parent.parent is project root
-    plugin_templates = current_file.parent.parent / "templates"
+    # In plugin layout: tools/studio_toolkit/cli.py -> parent.parent.parent is plugin root
+    plugin_templates = current_file.parent.parent.parent / "templates"
     if not plugin_templates.exists():
-        plugin_templates = current_file.parent.parent.parent / "templates"
+        plugin_templates = current_file.parent.parent / "templates"
 
     if plugin_templates.exists():
         for tpl in plugin_templates.glob("**/*.template.md"):
@@ -301,6 +308,94 @@ def cmd_init(args):
     print(f"  1. Register your characters, locations, and props in 'project_master.json'")
     print(f"  2. Generate your initial asset turnaround sheets via Art Director")
     print(f"  3. Ingest assets into RAG: python3 {current_file.name} db-ingest project_master.json")
+
+
+def cmd_db_export_json(args):
+    """Export movie_memory.db to human-readable movie_memory_db.json (for human inspection only)."""
+    db = MovieContinuityDB(args.db)
+    out_path = db.export_json_mirror()
+    if args.out:
+        dest = Path(args.out).resolve()
+        dest.write_text(out_path.read_text(encoding="utf-8"), encoding="utf-8")
+        out_path = dest
+    print(f"[✓] Exported human-readable JSON snapshot to: {out_path}")
+
+
+def cmd_db_query(args):
+    """Query SQLite movie_memory.db for the Studio DB Visualizer & Query Dashboard."""
+    db = MovieContinuityDB(args.db)
+    payload = db.query_dashboard(query=args.q or "", status_filter=args.status or "all")
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+
+
+def cmd_db_update(args):
+    """Update approval status, review note, or media URIs directly in SQLite movie_memory.db."""
+    db = MovieContinuityDB(args.db)
+    rej = json.loads(args.rejected_takes) if args.rejected_takes else None
+    updated = db.update_record(
+        record_type=args.type,
+        record_id=args.id,
+        approval_status=args.status,
+        review_note=args.note,
+        rejected_takes=rej,
+        start_frame_uri=args.start_frame,
+        end_frame_uri=args.end_frame,
+        video_uri=args.video,
+        media_uri=args.media_uri,
+        title=args.title,
+    )
+    print(json.dumps({"updated": True, "record": updated}, indent=2, ensure_ascii=False))
+
+
+def cmd_db_signals(args):
+    """List pending human signals from signals table along with DB-discovered dependents."""
+    db = MovieContinuityDB(args.db)
+    sigs = db.list_signals(shot_id=args.shot_id)
+    print(json.dumps({"signals": sigs, "count": len(sigs)}, indent=2, ensure_ascii=False))
+
+
+def cmd_db_signal_add(args):
+    """Add a human signal (e.g. regenerate, modify, custom) into SQLite signals table."""
+    db = MovieContinuityDB(args.db)
+    sig = db.add_signal(
+        target_table=args.table,
+        target_id=args.target_id,
+        scene_id=args.scene_id or "",
+        shot_id=args.shot_id,
+        signal_type=args.type,
+        instruction=args.instruction or "",
+    )
+    print(json.dumps({"added": True, "signal": sig}, indent=2, ensure_ascii=False))
+
+
+def cmd_db_signal_done(args):
+    """Delete an executed signal from SQLite signals table."""
+    db = MovieContinuityDB(args.db)
+    res = db.delete_signal(args.id)
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+
+
+def cmd_db_dependents(args):
+    """Query movie_memory.db for all downstream dependents of an asset, image_shot, video_shot, or shot."""
+    db = MovieContinuityDB(args.db)
+    deps = db.find_dependents(args.table, args.id)
+    print(json.dumps({"table": args.table, "id": args.id, "dependents": deps}, indent=2, ensure_ascii=False))
+
+
+def cmd_db_record_audio(args):
+    """Register a recorded audio take in audio_shots and lock it per (shot_id, stem_type, language)."""
+    db = MovieContinuityDB(args.db)
+    row = db.add_audio_take(
+        shot_id=args.shot_id,
+        audio_path=args.audio_path,
+        language=args.language,
+        stem_type=args.stem_type,
+        provider=args.provider,
+        model=args.model,
+        prompt=args.prompt or "",
+        approval_status=args.status,
+    )
+    print(json.dumps({"recorded": True, "audio_shot": row}, indent=2, ensure_ascii=False))
 
 
 def main():
@@ -389,6 +484,76 @@ def main():
     link_p.add_argument("--veo-video", default=None, help="Path/URI to rendered Veo 3.1 video clip")
     link_p.add_argument("--omni-video", default=None, help="Path/URI to rendered Gemini Omni video clip")
     link_p.add_argument("--media-uri", default=None, help="Path/URI to rendered asset sheet or voice file")
+    link_p.add_argument("--credits", type=int, default=0, help="Actual provider credits deducted for this take")
+    link_p.add_argument("--model", default=None, help="Model name used for this take")
+    link_p.add_argument("--provider-handle", default=None, help="Provider asset/gallery handle")
+    link_p.add_argument("--metadata-json", default=None, help="Optional JSON metadata (e.g. chars, duration_sec)")
+
+    # 7. db-export-json (human-only export)
+    exj_p = subparsers.add_parser(
+        "db-export-json",
+        help="Export SQLite movie_memory.db to human-readable JSON (for human inspection; agents query SQLite directly)",
+    )
+    exj_p.add_argument("--db", default="./movie_memory.db", help="Path to SQLite Continuity DB")
+    exj_p.add_argument("--out", default=None, help="Optional custom output JSON path")
+
+    # 12. db-query
+    dq_p = subparsers.add_parser("db-query", help="Return JSON dashboard payload from SQLite movie_memory.db")
+    dq_p.add_argument("--db", required=True, help="Path to SQLite Continuity DB")
+    dq_p.add_argument("--q", default="", help="Optional RAG search query")
+    dq_p.add_argument("--status", default="all", choices=["all", "approved", "locked", "rejected", "pending"], help="Approval status filter")
+
+    # 13. db-update
+    du_p = subparsers.add_parser("db-update", help="Update a scene, shot, or asset directly in SQLite movie_memory.db")
+    du_p.add_argument("--db", required=True, help="Path to SQLite Continuity DB")
+    du_p.add_argument("--type", required=True, choices=["scene", "shot", "image_shot", "video_shot", "audio_shot", "asset"], help="Record table")
+    du_p.add_argument("--id", required=True, help="scene_id, shot_id, or asset_id/@tag")
+    du_p.add_argument("--status", default=None, choices=["approved", "locked", "rejected", "pending"], help="Approval status")
+    du_p.add_argument("--note", default=None, help="Review note")
+    du_p.add_argument("--rejected-takes", default=None, help="JSON array of rejected take URIs")
+    du_p.add_argument("--start-frame", default=None, help="Start frame URI")
+    du_p.add_argument("--end-frame", default=None, help="End frame URI")
+    du_p.add_argument("--video", default=None, help="Rendered video URI")
+    du_p.add_argument("--media-uri", default=None, help="Asset media URI")
+    du_p.add_argument("--title", default=None, help="Optional title if creating record")
+
+    # 14. db-signals
+    ds_p = subparsers.add_parser("db-signals", help="List pending human signals in SQLite signals queue")
+    ds_p.add_argument("--db", required=True, help="Path to SQLite Continuity DB")
+    ds_p.add_argument("--shot-id", default=None, help="Optional shot_id filter")
+
+    # 15. db-signal-add
+    dsa_p = subparsers.add_parser("db-signal-add", help="Add a human signal to SQLite signals queue")
+    dsa_p.add_argument("--db", required=True, help="Path to SQLite Continuity DB")
+    dsa_p.add_argument("--table", required=True, choices=["scene", "shot", "image_shot", "video_shot", "audio_shot", "asset"], help="Target table")
+    dsa_p.add_argument("--target-id", required=True, help="Target record ID")
+    dsa_p.add_argument("--scene-id", default="", help="Optional scene_id")
+    dsa_p.add_argument("--shot-id", default=None, help="Optional shot_id")
+    dsa_p.add_argument("--type", default="regenerate", choices=["regenerate", "modify", "reject", "lock", "custom"], help="Signal type")
+    dsa_p.add_argument("--instruction", default="", help="Optional instruction or reason for the agent")
+
+    # 16. db-signal-done
+    dsd_p = subparsers.add_parser("db-signal-done", help="Delete an executed signal from SQLite signals queue")
+    dsd_p.add_argument("--db", required=True, help="Path to SQLite Continuity DB")
+    dsd_p.add_argument("--id", required=True, type=int, help="Signal ID to delete")
+
+    # 17. db-dependents
+    dd_p = subparsers.add_parser("db-dependents", help="Discover all downstream dependents for a target record")
+    dd_p.add_argument("--db", required=True, help="Path to SQLite Continuity DB")
+    dd_p.add_argument("--table", required=True, choices=["shot", "image_shot", "video_shot", "asset"], help="Target table")
+    dd_p.add_argument("--id", required=True, help="Target record ID")
+
+    # 18. db-record-audio
+    dra_p = subparsers.add_parser("db-record-audio", help="Register a recorded audio take in audio_shots")
+    dra_p.add_argument("--db", required=True, help="Path to SQLite Continuity DB")
+    dra_p.add_argument("--shot-id", required=True, help="Target shot_id")
+    dra_p.add_argument("--audio-path", required=True, help="Relative path to audio file")
+    dra_p.add_argument("--language", default="en", help="Language code (e.g. en, ar, fr)")
+    dra_p.add_argument("--stem-type", default="DX", help="Stem type (DX, AMB, SFX, MX)")
+    dra_p.add_argument("--provider", default="human_mic", help="Provider name")
+    dra_p.add_argument("--model", default="human_mic", help="Model or mic source")
+    dra_p.add_argument("--prompt", default="", help="Script/prompt text")
+    dra_p.add_argument("--status", default="locked", choices=["approved", "locked", "pending", "rejected"], help="Initial status")
 
     args = parser.parse_args()
     if args.command == "init":
@@ -405,6 +570,22 @@ def main():
         cmd_rag_context_pack(args)
     elif args.command == "db-link-media":
         cmd_db_link_media(args)
+    elif args.command == "db-export-json":
+        cmd_db_export_json(args)
+    elif args.command == "db-query":
+        cmd_db_query(args)
+    elif args.command == "db-update":
+        cmd_db_update(args)
+    elif args.command == "db-signals":
+        cmd_db_signals(args)
+    elif args.command == "db-signal-add":
+        cmd_db_signal_add(args)
+    elif args.command == "db-signal-done":
+        cmd_db_signal_done(args)
+    elif args.command == "db-dependents":
+        cmd_db_dependents(args)
+    elif args.command == "db-record-audio":
+        cmd_db_record_audio(args)
 
 
 if __name__ == "__main__":

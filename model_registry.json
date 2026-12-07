@@ -1,0 +1,144 @@
+{
+  "schema_version": "1.0.0",
+  "defaults": {
+    "image": {
+      "model": "nano-banana-2.1",
+      "execution_skill": "exec-google-flow"
+    },
+    "video": {
+      "model": "omni-1.2",
+      "execution_skill": "exec-google-flow"
+    },
+    "audio": {
+      "model": "fish-s2.1-pro-free",
+      "execution_skill": "exec-fish-audio"
+    }
+  },
+  "models": {
+    "nano-banana-2.1": {
+      "modality": "image",
+      "model_group": "nanobanana",
+      "prompt_skills": [
+        "character-locking_nanobanana",
+        "location-locking_nanobanana",
+        "hero-prop-locking_nanobanana",
+        "shot-keyframe-builder_nanobanana"
+      ],
+      "execution_skill": "exec-google-flow",
+      "mcp_server": "flow",
+      "max_refs": 3,
+      "supports_aspect_ratios": ["16:9", "9:16", "1:1", "4:3", "3:4"]
+    },
+    "nano-banana-pro": {
+      "modality": "image",
+      "model_group": "nanobanana",
+      "prompt_skills": [
+        "character-locking_nanobanana",
+        "location-locking_nanobanana",
+        "hero-prop-locking_nanobanana",
+        "shot-keyframe-builder_nanobanana"
+      ],
+      "execution_skill": "exec-google-flow",
+      "mcp_server": "flow",
+      "max_refs": 3,
+      "supports_aspect_ratios": ["16:9", "9:16", "1:1", "4:3", "3:4"]
+    },
+    "veo-3.1": {
+      "modality": "video",
+      "model_group": "veo-omni",
+      "prompt_skills": ["generative-film-craft", "shot-transition-planner", "video-prompting_veo-omni"],
+      "execution_skill": "exec-google-flow",
+      "mcp_server": "flow",
+      "max_duration_sec": 10.0,
+      "discrete_durations_sec": [8],
+      "conditioning_modes": ["start_end_frames", "start_frame_only"]
+    },
+    "omni-1.1-flash": {
+      "modality": "video",
+      "model_group": "veo-omni",
+      "prompt_skills": ["generative-film-craft", "shot-transition-planner", "video-prompting_veo-omni"],
+      "execution_skill": "exec-google-flow",
+      "mcp_server": "flow",
+      "max_duration_sec": 10.0,
+      "discrete_durations_sec": [4, 6, 8, 10],
+      "max_refs": 6,
+      "conditioning_modes": ["reference_images", "start_end_frames", "start_frame_only", "chain_continue"]
+    },
+    "omni-1.2": {
+      "modality": "video",
+      "model_group": "veo-omni",
+      "prompt_skills": ["generative-film-craft", "shot-transition-planner", "video-prompting_veo-omni"],
+      "execution_skill": "exec-google-flow",
+      "mcp_server": "flow",
+      "max_duration_sec": 15.0,
+      "discrete_durations_sec": [4, 6, 8, 10, 12, 15],
+      "max_refs": 6,
+      "supports_video_refs": true,
+      "conditioning_modes": ["reference_images", "video_ref", "start_end_frames", "start_frame_only", "chain_continue"]
+    },
+    "fish-s2.1-pro-free": {
+      "modality": "audio",
+      "model_group": "fish-audio",
+      "prompt_skills": ["tts-prompting", "tts-prompting_fish-audio"],
+      "execution_skill": "exec-fish-audio",
+      "mcp_server": null,
+      "locked_speed": 1.0
+    },
+    "elevenlabs-v4": {
+      "modality": "audio",
+      "model_group": "elevenlabs",
+      "prompt_skills": ["tts-prompting", "tts-prompting_elevenlabs"],
+      "execution_skill": "exec-elevenlabs",
+      "mcp_server": "elevenlabs",
+      "locked_speed": 1.0
+    },
+    "elevenlabs-v4-turbo": {
+      "modality": "audio",
+      "model_group": "elevenlabs",
+      "prompt_skills": ["tts-prompting", "tts-prompting_elevenlabs"],
+      "execution_skill": "exec-elevenlabs",
+      "mcp_server": "elevenlabs",
+      "locked_speed": 1.0
+    },
+    "elevenlabs-v3": {
+      "modality": "audio",
+      "model_group": "elevenlabs",
+      "prompt_skills": ["tts-prompting", "tts-prompting_elevenlabs"],
+      "execution_skill": "exec-elevenlabs",
+      "mcp_server": "elevenlabs",
+      "locked_speed": 1.0
+    },
+    "elevenlabs-multilingual-v2": {
+      "modality": "audio",
+      "model_group": "elevenlabs",
+      "prompt_skills": ["tts-prompting", "tts-prompting_elevenlabs"],
+      "execution_skill": "exec-elevenlabs",
+      "mcp_server": "elevenlabs",
+      "locked_speed": 1.0
+    },
+    "elevenlabs-flash-v2.5": {
+      "modality": "audio",
+      "model_group": "elevenlabs",
+      "prompt_skills": ["tts-prompting", "tts-prompting_elevenlabs"],
+      "execution_skill": "exec-elevenlabs",
+      "mcp_server": "elevenlabs",
+      "locked_speed": 1.0
+    },
+    "gemini-tts-flash": {
+      "modality": "audio",
+      "model_group": "google-tts",
+      "prompt_skills": ["tts-prompting", "tts-prompting_google-tts"],
+      "execution_skill": "exec-google-flow",
+      "mcp_server": "flow",
+      "locked_speed": 1.0
+    },
+    "kokoro": {
+      "modality": "audio",
+      "model_group": "google-tts",
+      "prompt_skills": ["tts-prompting", "tts-prompting_google-tts"],
+      "execution_skill": "exec-google-flow",
+      "mcp_server": "flow",
+      "locked_speed": 1.0
+    }
+  }
+}

@@ -1,12 +1,16 @@
 {
-  "name": "antigravity-animation-studio",
+  "name": "openframe-animation-harness",
   "version": "1.0.0",
-  "description": "End-to-end multi-agent studio for generative animation production with Google Veo 3.1, Gemini Omni, Gemini 2.5 Flash Image, and Gemini TTS Flash, featuring Movie Continuity RAG memory.",
-  "author": "Antigravity Animation Studio Lab",
+  "description": "End-to-end multi-agent harness for generative animation production with modular skills, model routing (Google Veo 3.1, Gemini Omni, Nano Banana, Fish Audio, ElevenLabs), multimodal visual QA, and SQLite Continuity RAG memory.",
+  "author": "OpenFrame",
   "keywords": [
     "animation",
+    "openframe",
     "veo-3.1",
     "gemini-omni",
+    "nano-banana",
+    "elevenlabs",
+    "fish-audio",
     "keyframe",
     "rag-continuity",
     "screenplay"

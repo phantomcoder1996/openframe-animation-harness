@@ -1,109 +1,127 @@
-# Antigravity Animation Studio Plugin
+# OpenFrame Animation Harness
 
-An end-to-end, multi-agent generative animation production studio for **Google Antigravity**. Built for professional cinematic workflows targeting **Google Veo 3.1**, **Gemini Omni Flash** (`gemini-omni-1.1-flash`), **Gemini 2.5 Flash Image** (`Nano Banana Pro` / `Imagen 3`), and **Gemini TTS Flash**.
+<p align="center">
+  <img src="assets/readme/hero_tafeeda_studio.png" alt="Tafeeda directing the OpenFrame Animation Harness studio" width="100%" />
+</p>
 
-Features deterministic 10-second micro-shot planning, Google Flow `@tag` entity handles, Start/End Frame (`Frame 0` / `Frame N`) Delta-Edit interpolation, and a persistent **Movie Continuity RAG Database** (`movie_memory.db`) for long-horizon multi-scene consistency.
+An end-to-end, multi-agent generative animation harness for **Google Antigravity**. Instead of fragile one-off prompting, **OpenFrame** orchestrates 8 specialized creative agents, modular provider skills, multimodal visual QA, and a persistent SQLite Continuity RAG database (`movie_memory.db`) to take an idea from script to mastered 4-stem film.
 
----
-
-## 🌟 Core Architectural Pillars
-
-1. **The 10-Second Physical Law**:
-   - Single video generation models strictly enforce a 10.0-second limit.
-   - Micro-shots are budgeted dynamically between 2.5s and 8.0s with motivated Cuts-on-Action, Shot-Reverse-Shot cadence, and split audio J/L-cuts.
-
-2. **Google Veo 3.1 Start/End Frame Interpolation**:
-   - Conditioned on `first_frame` (`Frame 0`) and `last_frame` (`Frame N`).
-   - The video prompt directs *only* camera motion trajectory, actor action verbs, and secondary physics (never re-describing static costume or set elements).
-   - Keyframe Generation: `Frame 0` uses Multi-Image Reference Fusion (`@char` + `@loc` + `@prop`), and `Frame N` uses the **Delta-Edit Method** anchored on `Frame 0` to eliminate visual drift.
-
-3. **Gemini Omni Flash Reference Materials Conditioning**:
-   - Conditioned on Reference Materials (`@char_...`, `@loc_...`, `@prop_...`).
-   - Uses `environment-reference-only` on location plates so the model inherits lighting and materials without locking camera perspective.
-   - Prompts feature timecoded sub-beats (`[00:00 - 00:03]`) and a Positive Lock Stack.
-
-4. **Movie Continuity RAG Database (`movie_memory.db`)**:
-   - Hybrid lexical (SQLite FTS5 BM25) and semantic (TF-IDF vector cosine similarity) memory engine.
-   - Tracks all prompts, character/location/prop states, and links rendered image (`Frame 0`, `Frame N`) and video file URIs across scenes.
+> **Companion UI:** Looking for a live visual dashboard to inspect takes, tune agent skills, track credit efficiency, and queue regeneration signals? Check out **[`openframe-crewcontrol`](https://github.com/phantomcoder1996/openframe-crewcontrol)**.
 
 ---
 
-## 🤖 Configured Subagents (`agents/`)
+## 🌟 The 4 Core Pillars
 
-| Subagent | Role | Directorial Function |
+<p align="center">
+  <img src="assets/readme/pillars_four_edges.png" alt="OpenFrame Four Core Pillars: Modular Skills, Bible + Memory DB, Visual QA, Live Crew Control" width="100%" />
+</p>
+
+1. **Modular Skills (Guidebooks + Locking + Swappable APIs)**
+   Upgrade a skill or swap an image/video/audio model once in `model_registry.json`—every future project inherits it automatically. Prompt craft is decoupled from execution (`exec-google-flow`, `exec-fish-audio`, `exec-elevenlabs`).
+2. **Bible + Memory DB (`SERIES_BIBLE.md` + `movie_memory.db`)**
+   SQLite + FTS5 hybrid RAG acts as the **Single Source of Truth**. It tracks `@char_*`, `@loc_*`, and `@prop_*` locks, historical prompts, takes, credit spend, and downstream dependencies across scenes.
+3. **Multimodal Visual QA (Agents With Eyes)**
+   Agents inspect generated keyframes and video frames (~4–8 fps) to catch character drift, prop fusion, or continuity errors and route fixes back to the owning agent—never ad-hoc in the Coordinator.
+4. **Live Crew Control (Cascade Signaling & Continuity)**
+   Flag a single shot or asset for regeneration in `signals`; `cli.py db-dependents` discovers all non-locked downstream dependents (`frame_0` → `frame_N` → `video_shots`) without wiping approved shots.
+
+---
+
+## 🎬 5-Stage Production Pipeline & 8-Agent Crew
+
+<p align="center">
+  <img src="assets/readme/pipeline_tafeeda_workflow.png" alt="5-Stage Pipeline: Script, Asset Locks, Keyframes, Video, Sound & Mix" width="100%" />
+</p>
+
+| Agent | Role | Stage & Responsibility |
 | :--- | :--- | :--- |
-| `production_supervisor` | Master Orchestrator & Co-Director | Directorial grammar, pipeline orchestration, project packaging, RAG consistency |
-| `showrunner` | Narrative Architect & Drama Lead | Conflict curves, 3-act pacing, dramatic stakes, 2-3 plot twist options |
-| `screenwriter` | Dialogue Screenwriter & Casual Speech Lead | Naturalistic casual dialogue, contractions, sentence fragments, anti-novelistic prose |
-| `art_director` | Visual Development & Global Asset Locking | 4-view turnaround sheets (`#808080`), master location plates, hero props, `@tags` |
-| `voice_director` | Voice Identity, Acting & Neural TTS | Voice profiles, Fish Audio dialogue generation (mandated model: `s2.1-pro-free`), Gemini TTS directives |
-| `cinematographer` | Director of Photography & Video Prompts | Micro-shot breakdowns (<= 10s), camera staging, Omni & Veo video prompt writing |
-| `keyframe_artist` | Shot Keyframe Director (F0 & FN) | Veo Frame 0 Multi-Image Reference Fusion & Frame N Delta-Edit composition |
-| `sound_designer` | Supervising Sound Editor & Staging | 4-stem soundstage (DX, AMB, SFX, MX), inline video audio tags, J/L-cuts |
+| `production_supervisor` | Creative Director & Show Supervisor | Stage 1 & Packaging: Creative Direction Tuple, `model_registry.json` routing, `SERIES_BIBLE.md` |
+| `showrunner` | Narrative Architect | Stage 1: Conflict curves, 2s visual hooks, plot twists, model-bounded beat sheets |
+| `screenwriter` | Dialogue Screenwriter | Stage 1: Naturalistic casual dialogue, contractions, subtext, 1.0x timing |
+| `art_director` | Visual Development & Asset Locks | Stage 2: 4-view `#808080` character/prop turnarounds, empty 16:9 location plates, `@tags` |
+| `voice_director` | Voice & TTS Director | Stage 5: Ensemble Voice DNA, strict `1.0x` speed lock, intonation/tashkeel/IPA cues |
+| `cinematographer` | Director of Photography | Stage 3A & 4: Shot plan, framing contrast, `plate_scope`, conditioning mode & video prompts |
+| `keyframe_artist` | Shot Keyframe Director | Stage 3B: `Frame 0` Multi-Image Fusion & `Frame N` Delta-Edit anchored on `Frame 0` |
+| `sound_designer` | Supervising Sound Editor | Stage 5: 4-stem soundstage (`DX`, `AMB`, `SFX`, `MX`), J/L-cuts, `-14` LUFS & captions |
 
 ---
 
-## 🛠️ Specialized Production Skills (`skills/`)
+## 📦 Installation & Dependencies
 
-- `generative-film-craft`: Mandatory model-behavior craft rules (prompt order, timeline-bound dialogue, positive-only phrasing, one-camera-move discipline, renderability matrix, Flow continuity modes, 8 fps QA).
-- `google-flow-execution`: Mandatory Google Flow MCP execution & prompt formatting skill (`[FLOW COMPOSER EXECUTION]` block with short 1–2 sentence `20–45 words max` symbol-free prompts + short `asset:<title>` handles, zero ad-hoc prompt writing).
-- `co-director-creative-strategy`: Directorial axes (POV, creative strategy, aesthetic archetypes) and top-down agent directives.
-- `narrative-drama-twists`: Conflict curves, 3-act pacing, and 2-3 plot twist alternatives.
-- `natural-dialogue-screenplay`: Natural casual dialogue, anti-archaic prose, mandatory contractions, sentence fragments, and subtext.
-- `character-locking`: Deterministic character DNA, 4-view turnaround sheets on neutral grey (`#808080`), and `@tag` reference locks.
-- `location-locking`: Master Location Plates (empty sets), 180° axis staging, lighting vectors, and spatial landmarks.
-- `hero-prop-locking`: Prop taxonomy (Set Dressing vs Hero Props vs MacGuffins vs VFX) and 4-angle prop sheets.
-- `fish-audio-api`: High-fidelity neural speech synthesis via Fish Audio, strictly instructed to use the free flagship model `s2.1-pro-free` (free for November) with inline emotion tags.
-- `voice-design-locking`: Character vocal identity (timbre, resonance, pitch baseline, accent) and voice synthesis prompts.
-- `vocal-performance-director`: Sentence-level intonation, emphasis targets, stability, and emotional tone for Gemini TTS.
-- `shot-transition-planner`: $\le 10\text{s}$ shot budget, micro-shot pacing, Cut-on-Action, Shot-Reverse-Shot, and Frame 0/N interpolation.
-- `shot-keyframe-builder`: Veo Start Frame (`Frame 0`) Reference Fusion and End Frame (`Frame N`) Delta-Edit prompts.
-- `veo-omni-prompt-builder`: Empirically optimized video prompt builder for Google Veo 3.1 and Gemini Omni Flash.
-- `soundstage-designer`: 4-stem soundstage (DX, AMB, SFX, MX), inline sound tags, and J/L-cut split audio timing.
-- `continuity-rag-memory`: Queries and updates the Movie Continuity RAG Database (`movie_memory.db`).
-- `production-packager`: Schema validation, project scaffolding, and package exports.
+### 1. Install the Plugin
+
+Clone or install `openframe-animation-harness` into your Antigravity plugins directory:
+
+```bash
+agy plugin install /path/to/openframe-animation-harness
+```
+
+Or place it directly in your workspace under `.agents/plugins/openframe-animation-harness/`.
+
+### 2. Required & Optional MCP Dependencies
+
+| Dependency | Purpose | Required? | Setup Link |
+| :--- | :--- | :--- | :--- |
+| **Flow MCP (OpenFrame Fork)** | Google Flow image/video generation (Nano Banana, Veo 3.1, Omni 1.1/1.2), Kokoro/Gemini TTS, FFmpeg assembly, `whisper.cpp` captions, plus `flow_rename` & `flow_assets` search | **Recommended** (Default image/video backend) | [`phantomcoder1996/flow-mcp`](https://github.com/phantomcoder1996/flow-mcp) (forked from [`GTAI-1/flow-mcp`](https://github.com/GTAI-1/flow-mcp)) |
+| **ElevenLabs MCP** | High-expression TTS (`eleven_v4`, `eleven_v3`), SFX (`sound_effects`), and Music generation | Optional (Audio/SFX) | `https://api.elevenlabs.io/v1/mcp` |
+| **Fish Audio API** | Free/low-cost neural TTS (`s2.1-pro-free`) via REST (`exec-fish-audio`) | Optional (Audio) | [fish.audio](https://fish.audio) |
+
+#### Setting Up Flow MCP (OpenFrame Fork)
+Flow MCP drives Google Flow in a dedicated Chrome profile and bundles local `ffmpeg` + `whisper.cpp` utilities.
+- **Prerequisites:** Node.js 22+, Google Chrome, FFmpeg, and `whisper.cpp` (for local captions).
+- **Install & Login:**
+  ```bash
+  git clone https://github.com/phantomcoder1996/flow-mcp.git
+  cd flow-mcp
+  npm install && npm run build
+  npm run login   # Sign in to your Google account in the dedicated Chrome window
+  ```
+- **Connect to Antigravity:** Add the `flow` server to your MCP config pointing to `/absolute/path/to/flow-mcp/dist/index.js`.
+
+### 3. Environment Variables (`.env`)
+
+Copy [`.env.example`](.env.example) to `.env` in your project root (or plugin root) and fill in the keys for the audio providers you choose to enable:
+
+```bash
+# Required only if using Fish Audio (exec-fish-audio / fish-s2.1-pro-free)
+FISH_AUDIO_API_KEY=your_fish_audio_api_key
+
+# Required only if using ElevenLabs MCP (exec-elevenlabs for TTS, SFX, or Music)
+ELEVENLABS_API_KEY=your_elevenlabs_api_key
+```
+
+> [!NOTE]
+> Google Flow (`exec-google-flow`) authenticates via your Chrome session (`npm run login`) and does not require an API key in `.env`. Never commit `.env` or `movie_memory.db` to git.
 
 ---
 
-## 📦 Installation & Usage
-
-### 1. Install as an Antigravity Plugin
-
-You can install this plugin into your Antigravity environment:
-```bash
-agy plugin install /path/to/antigravity-animation-studio
-```
-
-### 2. Scaffold a New Movie Project Repository
-
-To initialize a dedicated movie project repository with all directories, templates, and the RAG memory database:
-```bash
-python3 /path/to/antigravity-animation-studio/tools/studio_toolkit/cli.py init /path/to/my-new-movie --title "My Movie Title" --logline "A compelling cinematic logline."
-```
-
-### 3. Studio Toolkit CLI Commands
+## 🚀 Quickstart CLI (`tools/studio_toolkit/cli.py`)
 
 ```bash
-# Validate scene or project manifest
-python3 tools/studio_toolkit/cli.py validate scenes/scene_01.json
+# 1. Scaffold a new movie project with directories, templates, and movie_memory.db
+python3 tools/studio_toolkit/cli.py init /path/to/my-movie --title "My Movie" --logline "A short animated story."
 
-# Export project into human prompt cards & machine JSON manifests
-python3 tools/studio_toolkit/cli.py export scenes/scene_01.json ./exported_package
+# 2. Check pending regeneration signals & downstream dependents before generating
+python3 tools/studio_toolkit/cli.py db-signals --db /path/to/my-movie/movie_memory.db
 
-# Ingest scene into Movie Continuity RAG database
-python3 tools/studio_toolkit/cli.py db-ingest scenes/scene_01.json --db ./movie_memory.db
+# 3. Pull a continuity context pack for an upcoming scene
+python3 tools/studio_toolkit/cli.py rag-context-pack --db /path/to/my-movie/movie_memory.db --location "@loc_desk" --characters "@char_lead"
 
-# Hybrid RAG search for historical prompts and shots
-python3 tools/studio_toolkit/cli.py rag-search --db ./movie_memory.db --query "dramatic low angle lighting" --tags "@char_lead"
+# 4. Link a QA-verified still, video, or audio take with actual credit spend
+python3 tools/studio_toolkit/cli.py db-link-media --db /path/to/my-movie/movie_memory.db --shot-id SCENE_01_SHOT_01 --start-frame assets/keyframes/SCENE_01_SHOT_01_frame_0.jpeg --credits 0 --model "nano-banana-2.1"
 
-# Retrieve full continuity context pack for an upcoming scene
-python3 tools/studio_toolkit/cli.py rag-context-pack --db ./movie_memory.db --location "@loc_archives" --characters "@char_lead"
-
-# Link actual rendered image (Frame 0, Frame N) or video files to RAG memory
-python3 tools/studio_toolkit/cli.py db-link-media --db ./movie_memory.db --shot-id SHOT_01 --start-frame assets/keyframes/shot_01_f0.png --end-frame assets/keyframes/shot_01_fn.png --video assets/videos/shot_01_veo.mp4
+# 5. Validate scene manifests before final export
+python3 tools/studio_toolkit/cli.py validate /path/to/my-movie/scenes/scene_01.json
 ```
+
+---
+
+## 🤝 Contributing & Companion UI
+
+- **Contributing Guide:** Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for naming conventions, adding models to `model_registry.json`, writing derived skills (`<base>_<model-group>`), and adding execution providers (`exec-<provider>`).
+- **Visual Control Plane:** Pair this harness with **[`openframe-crewcontrol`](https://github.com/phantomcoder1996/openframe-crewcontrol)** for live multi-agent monitoring, take comparison, credit analytics, and one-click regeneration signaling.
 
 ---
 
 ## 📄 License
-MIT License. Created for professional generative filmmaking with Antigravity.
+MIT License.

@@ -1,174 +1,63 @@
-# Multi-Agent Animation Studio for Anti-Gravity
+# Multi-Agent Animation Studio — Coordinator Guide
 
-This workspace is configured with an end-to-end, multi-agent generative animation production studio for **Google Veo 3.1**, **Gemini Omni Flash** (`gemini-omni-1.1-flash`), **Gemini 2.5 Flash Image** (`Nano Banana Pro` / `Imagen 3`), and **Gemini TTS Flash**, adhering to the 10-second single-clip generation limit, Google Flow `@tag` handle consistency, Start/End Frame (`Frame 0` / `Frame N`) Delta-Edit conditioning, and a persistent **Movie Continuity RAG Database** (`movie_memory.db`).
-
-## 1. Discovered Skills (`.agents/skills/`)
-The following 17 skills are located in `.agents/skills/` and are automatically recognized by Anti-Gravity:
-
-0. `generative-film-craft`: **Mandatory model-behavior craft rules** (genre-agnostic: anime, 3D, live-action-style). Prompt order, timeline-bound dialogue, positive-only phrasing, one-camera-move discipline, renderability matrix, Flow continuity modes (`exact` vs `likeness`, `outfit`, `first_frame_at`), 8 fps QA, and assembly learnings.
-1. `co-director-creative-strategy`: Directorial axes (POV, creative strategy, aesthetic archetypes) and top-down agent directives.
-2. `narrative-drama-twists`: Conflict curves, 3-act pacing, and 2-3 plot twist alternatives.
-3. `natural-dialogue-screenplay`: Natural casual dialogue, anti-archaic prose, mandatory contractions, sentence fragments, interruptions, deflections, and authentic subtext.
-4. `character-locking`: Deterministic character DNA, 4-view turnaround sheets on neutral grey (`#808080`), optional 5th macro eye/feature lock panel, and `@tag` reference locks.
-5. `location-locking`: Master Location Plates (empty sets), 180° axis staging, lighting vectors, and spatial landmarks.
-6. `hero-prop-locking`: Prop taxonomy (Set Dressing vs Hero Props vs MacGuffins vs VFX), 4-angle prop sheets, inert-vs-active states, and anti-fusion rules.
-7. `voice-design-locking`: Character vocal identity (timbre, resonance, pitch baseline, accent) and AI voice design synthesis prompts.
-8. `vocal-performance-director`: Sentence-level intonation, emphasis targets, stability, and emotional tone for Gemini TTS Flash.
-9. `shot-transition-planner`: $\le 10\text{s}$ shot budget, micro-shot pacing (2-8.5s), Cut-on-Action, Shot-Reverse-Shot, and Frame 0/N interpolation.
-10. `shot-keyframe-builder`: Generates Veo Start Frame (`Frame 0`) Multi-Image Reference Fusion prompts and End Frame (`Frame N`) Delta-Edit prompts anchored on `Frame 0`, plus cross-shot keyframe chaining.
-11. `veo-omni-prompt-builder`: Empirically optimized video prompt builder for Google Veo 3.1 (`Frame 0` $\to$ `Frame N` Transition & Physics Interpolation + 5-part formula) and Gemini Omni Flash ($\le 10\text{s}$ Reference-Materials conditioning with timecoded sub-beats and Positive Lock Stack).
-12. `soundstage-designer`: 4-stem soundstage (DX, AMB, SFX, MX), inline sound tags, J/L-cut split audio timing.
-13. `continuity-rag-memory`: Queries and updates the Movie Continuity RAG Database (`movie_memory.db` & `movie_memory_db.json`) to track all image/video prompts, link actual rendered images/videos, and retrieve prior shots/assets across scenes.
-14. `production-packager`: Schema validation, project scaffolding, and package exports.
-15. `fish-audio-api`: High-fidelity neural speech synthesis via Fish Audio REST and WebSocket APIs. In this studio, the Voice Director is strictly mandated to use the flagship free model `s2.1-pro-free` (available for free for November) with inline emotion tags (`[whispering]`, `[sighs]`) and character voice IDs.
-16. `google-flow-execution`: **Mandatory Google Flow MCP execution & prompt formatting skill**. Enforces verbatim execution of subagent outputs via `[FLOW COMPOSER EXECUTION]` blocks (short 1–2 sentence `20–45 words max` symbol-free prompts + short `asset:<title>` handles), `flow_generate` vs. `flow_continue` composer rules, file-numbering protection, and zero ad-hoc prompt writing.
+As the **Coordinator**, your role is to route work to the 8 specialized subagents, enforce stage checkpoints, and execute their verbatim saved prompts through the active provider skill (`model_registry.json` — Google models default to `exec-google-flow`; Fish Audio uses `exec-fish-audio`; ElevenLabs uses `exec-elevenlabs`). Anti-Gravity auto-discovers all `skills/` and `mcp_servers`; load the relevant skills when needed.
 
 ---
 
-## 2. Configured Subagents (`.agents/agents/`)
+## 1. Agent Roster & When to Invoke Each Agent
 
-The following 8 subagents are defined and can be invoked via `invoke_subagent`:
+In addition to running the end-to-end stage pipeline below, **dynamically invoke any agent (or subset of agents) directly whenever a user request matches its capabilities** (e.g., dialogue rewrite → `screenwriter` + `voice_director`; keyframe fix → `keyframe_artist`; cut/transition/camera fix → `cinematographer`; audio mix/J-cut → `sound_designer`; model/RAG validation → `production_supervisor`).
 
-| Agent Name | Role | Primary Skills |
-| :--- | :--- | :--- |
-| `production_supervisor` | Master Orchestrator & Co-Director | `co-director-creative-strategy`, `continuity-rag-memory`, `production-packager`, `google-flow-execution` |
-| `showrunner` | Narrative Architect & Drama Lead | `narrative-drama-twists`, `co-director-creative-strategy` |
-| `screenwriter` | Dialogue Screenwriter & Casual Speech Specialist | `natural-dialogue-screenplay`, `narrative-drama-twists` |
-| `art_director` | Visual Development & Global Asset Locking | `character-locking`, `location-locking`, `hero-prop-locking`, `continuity-rag-memory`, `google-flow-execution` |
-| `voice_director` | Voice Identity, Acting & Neural TTS Synthesis | `voice-design-locking`, `vocal-performance-director`, `fish-audio-api` (model: `s2.1-pro-free`) |
-| `cinematographer` | Director of Photography, Shot Planner & Video Prompt Director | `shot-transition-planner`, `veo-omni-prompt-builder`, `shot-keyframe-builder`, `continuity-rag-memory`, `google-flow-execution` |
-| `keyframe_artist` | Shot Keyframe Director (`Frame 0` Fusion & `Frame N` Delta-Edit) | `shot-keyframe-builder`, `continuity-rag-memory`, `character-locking`, `location-locking`, `hero-prop-locking`, `google-flow-execution` |
-| `sound_designer` | Supervising Sound Editor & Staging | `soundstage-designer` |
-
----
-
-## 3. Production Pipeline Execution Order & Continuity RAG Memory
-
-```mermaid
-flowchart TD
-    Supervisor["1. Production Supervisor & Co-Director"]
-    RAG[("Movie Continuity RAG DB\n(movie_memory.db / .json)\nPrompts + Rendered Image/Video URIs")]
-    Showrunner["2. Showrunner (Drama Beats & Twists)"]
-    Screenwriter["3. Screenwriter (Natural Casual Dialogue)"]
-    ArtDirector["4. Art Director (Global Asset Sheets & World State)"]
-    VoiceDirector["5. Voice Director (Voice DNA & TTS Performance)"]
-    Cinematographer["6. Cinematographer (Micro-Shots <= 10s & Camera/Lighting)"]
-    KeyframeArtist["7. Keyframe Artist (Veo Frame 0 Fusion & Frame N Delta-Edit)"]
-    CinematographerVid["6b. Cinematographer (Omni <=10s Ref Prompts & Veo F0->FN Prompts)"]
-    SoundDesigner["8. Sound Designer (4-Stem Soundstage & Stems)"]
-    Packager["9. Packaging & RAG Indexing (CLI Validate, Export & DB-Ingest)"]
-
-    Supervisor -->|Directorial Strategy & Axes| Showrunner
-    Showrunner -->|Beat Sheet & Conflict Arcs| Screenwriter
-    Screenwriter -->|Scene Screenplay & Entities| ArtDirector
-    Screenwriter -->|Casual Dialogue Lines| VoiceDirector
-    RAG <-->|Retrieve & Register Locked @tags + URIs| ArtDirector
-    ArtDirector -->|Locked Assets & Flow Tags| Cinematographer
-    VoiceDirector -->|Syllabic Dialogue Timing| Cinematographer
-    RAG -->|Prior Location/Angle Shots| Cinematographer
-    Cinematographer -->|Shot Camera, Lens & Lighting Specs| KeyframeArtist
-    ArtDirector -->|Asset DNA & @tags| KeyframeArtist
-    RAG <-->|Chain Prior Frame N / Store Frame 0 & Frame N Prompts| KeyframeArtist
-    KeyframeArtist -->|Locked Frame 0 & Frame N Prompts + URIs| CinematographerVid
-    CinematographerVid -->|Dual Video Prompts & Shot Sequence| SoundDesigner
-    SoundDesigner -->|Audio Manifests & Cues| Packager
-    Packager -->|Ingest Prompts & Link Media URIs| RAG
-    Packager -->|Deterministic Validation| Supervisor
-```
+| Agent | Core Capabilities & Responsibilities | When to Invoke | Saved Output (`<project>/prompts/`) |
+| :--- | :--- | :--- | :--- |
+| `production_supervisor` | Creative Direction Tuple (POV, strategy, aesthetic), `model_registry.json` model routing, `cli.py validate` / `export`, RAG packaging. | Project kickoff (Stage 1), cross-agent strategy shifts, final validation & packaging. | `SERIES_BIBLE.md` / manifests |
+| `showrunner` | Conflict-first beat sheets, tension curves, 2s visual hooks, 2–3 plot twists, model-bound clip pacing. | New story outline, plot/pacing changes, twist options. | Beat sheet in `scripts/` |
+| `screenwriter` | Casual modern dialogue, contractions, subtext, performable micro-actions sized to active model's window. | Turning beats into dialogue, rewriting/tightening spoken lines. | `scripts/` |
+| `art_director` | Master Style Lock, `#808080` 4-view character/prop sheets, empty 16:9 Master Location Plates, `@tag` & RAG asset locks. | New characters, locations, props, or style/wardrobe/prop design fixes. | `01_art_director_asset_locks.md` |
+| `voice_director` | Voice DNA, `1.0x` speed lock, intonation/pauses, Fish Audio (`s2.1-pro-free`) & Gemini/Kokoro TTS cues. | Voice selection, auditions, dialogue synthesis, pacing/tashkeel fixes. | `02_voice_director_tts_prompts.md` |
+| `cinematographer` | **Pass A:** Shot plan, framing contrast, `plate_scope`, scenario conditioning mode (`start_end_frames` vs `reference_images` vs `chain_continue`). **Pass B:** Video prompts (`Veo 3.1`, `Omni 1.1 <=10s`, `Omni 1.2 <=15s`, future `Seedance` `<=30s`). | Shot decomposition (before `keyframe_artist`), video prompting, transition/camera fixes. | `04a_cinematographer_shot_plan.md` & `04_cinematographer_video_prompts.md` |
+| `keyframe_artist` | `Frame 0` Multi-Image Fusion & `Frame N` Delta-Edit anchored on `Frame 0` (respecting `plate_scope` and `conditioningMode`). | Per-shot start/end stills, keyframe UI/pose fixes. | `03_keyframe_and_storyboard_prompts.md` |
+| `sound_designer` | 4-stem soundstage (`DX`, `AMB`, `SFX`, `MX`), `acrossfade`, J/L-cut timing, `-14` LUFS assembly & captions. | Foley/score design, audio cut smoothing, final AV assembly. | `05_soundstage_and_audio_cues.md` |
 
 ---
 
-## 4. Empirical Prompt Templates (`templates/`) & Reference Scene (`reference_scene_08/`)
+## 2. Stage-by-Stage Pipeline & User Checkpoints
 
-- **Image Generation Templates (`templates/image/`)**:
-  - `01_character_turnaround_4view.template.md` (`#808080` 4-view + optional 5th macro eye/feature lock)
-  - `02_location_master_plate.template.md` (16:9 empty set, 180° axis, cardinal anchors, lighting vectors)
-  - `03_hero_prop_4view.template.md` (`#808080` 4-panel prop turnaround + inert/active states)
-  - `04_veo_shot_start_frame.template.md` (`Frame 0` Multi-Image Reference Fusion prompt)
-  - `05_veo_shot_end_frame.template.md` (`Frame N` Delta-Edit prompt anchored on `Frame 0`)
-  - `06_scene_storyboard_grid.template.md` (Multi-panel composite storyboard sheet)
-- **Video Generation Templates (`templates/video/`)**:
-  - `01_omni_reference_video.template.md` (Gemini Omni $\le 10.0\text{s}$ Reference-Materials prompt with `[MM:SS - MM:SS]` sub-beats, `environment-reference-only` protection, and Positive Lock Stack)
-  - `02_veo_start_end_frame_video.template.md` (Google Veo 3.1 `first_frame` + `last_frame` Transition & Physics Interpolation prompt + companion 5-part cinematographic prompt)
-- **Golden Reference Dummy Scene (`reference_scene_08/`)**:
-  - Complete 6-shot end-to-end breakdown of *Dar Al-Hikma* Scene 8 (*"The Long Evening & The Forgotten Boundary"*) with all camera angles, lenses, 4-stage lighting evolution, `Frame 0`/`Frame N` image prompts, and side-by-side Omni & Veo video prompts.
+1. **Stage 1 — Narrative & Script Lock** (`production_supervisor` → `showrunner` → `screenwriter`): Lock Creative Direction Tuple and duration-locked scripts; **pause for user approval**.
+2. **Stage 2 — Global Asset Locking** (`art_director` → `0`-credit image generation): Render character turnarounds (`describe`—never real-person photos), Master Location Plates, and Hero Prop sheets to `<project>/assets/plates/`. Link in `movie_memory.db`.
+3. **Stage 3A — Shot Direction & Framing Plan** (`cinematographer` Pass A): Must run **before** `keyframe_artist` to lock shot sizes, angles, `plate_scope`, and conditioning modes.
+4. **Stage 3B — Per-Shot Keyframes** (`keyframe_artist` → `0`-credit image generation): Generate `Frame 0` first, then `Frame N` anchored on `Frame 0` (`start_end_frames` shots only). Save to `<project>/assets/keyframes/` and **pause for user review**.
+5. **Stage 4 — Video Generation** (`cinematographer` Pass B → active `exec_*` skill): **State exact expected credit cost** before spending credits. Generate **Scene 1 first**, inspect frame-by-frame (~`4–8 fps`), and **pause for user review** before queuing remaining scenes.
+6. **Stage 5 — Voice, Soundstage & Assembly** (`voice_director` + `sound_designer`): Synthesize dialogue at `1.0x` speed, **generate all spotted `SFX` / `MX` stems** from `05_soundstage_and_audio_cues.md` (plus any inter-scene bridge/HUD hits) via `exec-elevenlabs` (`sound-generation` / `sound_effects`, saved to `<project>/assets/audio/sfx/`) whenever ElevenLabs is available, assemble all 4 stems (`DX`, `AMB`, `SFX`, `MX`) with `0.25–0.35s` visual cross-dissolves / `acrossfade` room tone / `-14` LUFS (local `ffmpeg` fallback if `flow_assemble` lacks `ffprobe`), verify `flow_transcribe` before `flow_captions`, and run `cli.py validate` / `db-ingest` / `db-link-media`.
 
 ---
 
-## 5. Deterministic Toolkit CLI & Continuity RAG Commands
+## 3. The Iron Law & Provider Routing
 
-```bash
-# 1. Validate project or scene manifest (checks 10s limit, Flow tags, keyframes, dual prompts)
-python3 .agents/tools/studio_toolkit/cli.py validate reference_scene_08/scene_08_master.json
-
-# 2. Export full folder hierarchy (human text cards + keyframe prompts + machine JSON manifests)
-python3 .agents/tools/studio_toolkit/cli.py export reference_scene_08/scene_08_master.json ./reference_scene_08/exported_package
-
-# 3. Ingest scene/project manifest into the Movie Continuity RAG Database
-python3 .agents/tools/studio_toolkit/cli.py db-ingest reference_scene_08/scene_08_master.json --db ./movie_memory.db
-
-# 4. Hybrid RAG Search over historical shots, prompts, and linked media URIs
-python3 .agents/tools/studio_toolkit/cli.py rag-search --db ./movie_memory.db --query "Over-the-shoulder cedar divider warm reading lamp" --tags "@char_layan,@char_zayd"
-
-# 5. Retrieve a Continuity Context Pack for an upcoming scene
-python3 .agents/tools/studio_toolkit/cli.py rag-context-pack --db ./movie_memory.db --location "@loc_reference_archives" --characters "@char_layan,@char_zayd"
-
-# 6. Link actual rendered images (Frame 0, Frame N, Asset Sheets) or videos to the RAG DB
-python3 .agents/tools/studio_toolkit/cli.py db-link-media --db ./movie_memory.db --shot-id SCENE_08_SHOT_01 --start-frame assets/keyframes/SCENE_08_SHOT_01_frame_0.png --end-frame assets/keyframes/SCENE_08_SHOT_01_frame_N.png --video assets/videos/SCENE_08_SHOT_01_veo.mp4
-```
+1. **Zero Ad-Hoc Prompts:** Never invent or rewrite image, video, voice, or sound prompts in the Coordinator. Every generation call must use the **verbatim** prompt saved by the owning agent in `<project>/prompts/`.
+2. **Route Fixes Back to the Owner:** If a shot or asset needs changes, `send_message` to the owning agent, save its updated prompt to `<project>/prompts/`, and execute that exact prompt.
+3. **Provider Dispatch (`model_registry.json`):** Resolve the active model's `execution_skill` (`exec-google-flow` for Google models by default; `exec-fish-audio` for Fish Audio; `exec-elevenlabs` for ElevenLabs; future `exec-higgsfield`) and follow that execution skill's operational rules.
 
 ---
 
-## 6. Google Flow MCP Server Integration (`flow_*`)
+## 4. Single Source of Truth (`movie_memory.db`) & `signals` Queue
 
-When the **`flow` MCP server** (`flow-mcp`) is connected, agents can execute generation, narration, and assembly directly inside Google Flow (using Flow's own credits and local FFmpeg/Kokoro/whisper.cpp) instead of stopping at text prompts:
-
-- **Session, Credit & QA Guardrails (`production_supervisor`)**:
-  1. Always call `flow_status` first to verify sign-in, open project, plan, and remaining credits (use `flow_new_project` when starting a new film).
-  2. Check `flow_assets` and `flow_characters` before generating to avoid duplicating existing assets. Create characters via `describe` (0-credit Nano Banana portrait), never by uploading photos of real-looking people (which can trigger video refusals).
-  3. **Free First, Paid Last**: Lock characters, locations, props, and keyframes as 0-credit stills first. Plan the whole sequence in one `flow_generate` call (`Omni 1.1 Flash` 360p/720p for drafts/transitions; `Veo 3.1` 8s Lite/Fast/Quality where needed), set `max_credits`, poll with `flow_wait` until `finished: true`, and use `flow_download` if media finished in Flow without arriving on disk—never regenerate and pay twice.
-  4. **Inspect at ~8 fps**: Review every clip frame by frame before sign-off (morphs happen mid-motion, not on thumbnails).
-- **0-Credit Stills & Characters (`art_director`, `keyframe_artist`)**:
-  - `flow_character` / `flow_character_edit` / `flow_characters` for reusable cast members (`asset:<name>`; pass `outfit` on scenes where a locked character changes clothes).
-  - `flow_generate` (image mode) or `flow_agent_images` (parallel batch with `references` + `scene_references`; `reference_previous: true` on sequential stills) for turnaround sheets, location plates, prop sheets, and `Frame 0` / `Frame N` keyframes at 0 credits.
-- **Video Generation & Continuity (`cinematographer`)**:
-  - `flow_techniques` for 39 built-in camera/transition presets (use at most one per scene, no competing move in prose); `flow_generate` for `Veo 3.1` (`first_frame` + `last_frame`) or `Gemini Omni` (`reference_images`).
-  - **Composer Constraint**: Flow's composer accepts **either** `first_frame`/`last_frame` **or** `reference_images`, never both. When a shot needs a start frame (or `chain_previous`) **and** a locked character together, use `flow_continue` (`mode: "exact"` for invisible joins, `mode: "likeness"` when character likeness must be held across a cut; `first_frame_at` to trim trailing dead air). Re-anchor after 2–3 chained hops. Use `flow_edit` for video-to-video relighting/restyle.
-- **Narration, Timing & Assembly (`voice_director`, `sound_designer`, `production_packager`)**:
-  - `flow_voices` and `flow_narrate` (free local Kokoro or Google AI Studio voices) + `flow_transcribe` (word-level timestamps).
-  - `flow_assemble` (join clips with `music`, `voiceover`/`voice_lines`, `inserts`, `loudness`, `duck_music`, and `trims` for J/L-cuts and trimming `0.03–0.05s` AI audio overhang) and `flow_captions` (verify `flow_transcribe` names/splits with the user before burning subtitles + `.srt`).
-  - Link all rendered outputs from `~/flow-mcp-out/<project>/` into `movie_memory.db` via `cli.py db-link-media`.
+Every project uses `<project>/movie_memory.db` (SQLite) as the **sole Single Source of Truth**. **Do not read, write, or sync `STUDIO_TRUTH.json`.**
+1. **When to Query `signals` (Mandatory Pre-Flight):** Before **any** prompt draft or media generation (`image`, `video`, `audio`, `asset`), run:
+   `python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py db-signals --db <project_dir>/movie_memory.db`
+   to check for pending human signals or conflicts with the planned generation.
+2. **How to Handle Dependencies & Cascade Regeneration:** If a signal triggers regeneration (e.g., an `image_shot` or `asset`), query the DB (`db-signals` already includes `dependents`, or run `cli.py db-dependents --db <project_dir>/movie_memory.db --table <TABLE> --id <ID>`) to discover all downstream dependents (`frame_0` → `frame_N`, `video_shots` referencing that `image_shot` or `asset`, and chained `shots`). Schedule or execute the target **and all non-locked downstream dependents** in topological order (`assets` → `image_shots (frame_0)` → `image_shots (frame_N)` → `video_shots` → chained `shots`).
+3. **Latest Generation Auto-Locked & Approved:** Every newly generated and QA-verified image, video, audio, or asset take is **immediately recorded as `approved` / `locked` in `movie_memory.db`** (`cli.py db-link-media` / `cli.py db-update`) and treated as the canonical locked version going forward, **unless the user later requests a change or queues a regeneration signal in `signals`**.
+4. **Respect Locks:** Never overwrite `approved` or `locked` rows in `movie_memory.db` unless the user explicitly asks to change it or it is targeted by an active signal in `signals` (or discovered as a non-locked dependent of one).
+5. **Update DB, Actual Credits & Delete Executed Signals:** Register new takes/URIs/handles and **actual provider credits spent** (e.g., `flow_status` delta `credits_before - credits_after` or provider usage) in `movie_memory.db` via `cli.py db-link-media --credits <N> --model "<MODEL>" --provider-handle "<HANDLE>"` / `cli.py db-update`, and immediately **delete** each completed signal from `signals` via:
+   `python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py db-signal-done --db <project_dir>/movie_memory.db --id <SIGNAL_ID>`
+6. **Resolve Locked Versions From `movie_memory.db` Before Assembly or Re-Sync:** Before any scene assembly, audio re-sync, or reference lookup, **always query `movie_memory.db`** (`video_shots` / `image_shots` / `assets` where `approval_status IN ('approved', 'locked')`, picking the highest `take_number`) to resolve the exact canonical file paths and handles—never guess or assume un-suffixed filenames (e.g., `SCENE_01_SHOT_01.mp4`) when a newer take (e.g., `__take2.mp4`) is locked in the DB.
+7. **Keep `SERIES_BIBLE.md` & Scripts in Sync:** Whenever post-lock edits change scene/shot durations, trims, dialogue, audio sync offsets, inter-scene transitions, or Remotion bridges/HUD overlays, immediately update `<project>/SERIES_BIBLE.md` (and affected `scripts/` / `prompts/` files) alongside `movie_memory.db` so the bible always matches the canonical cut.
 
 ---
 
-## 7. Master Orchestrator & Coordinator Execution Rules
+## 5. Git Commit & Hygiene Rules
 
-As the **Coordinator** of this studio, your job is to **coordinate the 8 specialized subagents and execute their exact saved outputs** in Google Flow (`flow_*`) and `movie_memory.db`—**never** bypass them or write ad-hoc prompts yourself.
-
-### A. The Iron Law: Never Bypass Subagent Outputs
-1. **Zero Ad-Hoc Prompt Writing**: Never invent, improvise, or rewrite image, video, voice, or sound prompts on the fly when calling `flow_generate`, `flow_character`, `flow_continue`, or TTS tools. Every prompt must come verbatim from the owning subagent's saved file in `<project>/prompts/`:
-   - Global Asset Plates (`@char_*`, `@loc_*`, `@prop_*`) → `art_director` (`01_art_director_asset_locks.md`)
-   - Voice DNA & TTS Synthesis (`@voice_*`) → `voice_director` (`02_voice_director_tts_prompts.md`)
-   - Per-Shot `Frame 0` & `Frame N` Keyframes → `keyframe_artist` (`03_keyframe_and_storyboard_prompts.md`)
-   - Per-Shot Video Prompts (`Omni 1.1 Flash` / `Veo 3.1`) → `cinematographer` (`04_cinematographer_video_prompts.md`)
-   - 4-Stem Soundstage, Foley, Score & J/L-Cuts → `sound_designer` (`05_soundstage_and_audio_cues.md`)
-2. **Route Fixes Back to the Owner**: If a shot needs a change or `flow-mcp` needs a cleaner prompt format, `send_message` to the owning subagent (`art_director`, `keyframe_artist`, or `cinematographer`), save its updated output to `<project>/prompts/`, and execute that exact updated prompt.
-3. **Save Before Executing**: Write every subagent's complete output to `<project>/prompts/` before calling any `flow_*` tool.
-
-### B. Stage-by-Stage Execution Pipeline (No Skipping Stages)
-1. **Stage 1 — Narrative & Script Lock (`production_supervisor` → `showrunner` → `screenwriter`)**: Lock the Creative Direction Tuple and duration-locked scripts ($\le 10.0\text{s}$ per micro-shot, adhering to `generative-film-craft`). Save scripts/`SERIES_BIBLE.md` and **pause for user approval**.
-2. **Stage 2 — Global Asset Locking (`art_director` → `flow_generate` image mode, 0 credits)**: Render and download Master Location Plates (`@loc_*`), Hero Prop Sheets (`@prop_*`), and Character Turnarounds (`@char_*`, or `flow_character` via `describe`—never real-person photos) to `<project>/assets/plates/`. Link in `movie_memory.db`.
-3. **Stage 3 — Per-Shot Keyframes (`keyframe_artist` → `flow_generate` image mode, 0 credits)**:
-   - **Pass 3A (`Frame 0`)**: Queue `Frame 0` using `keyframe_artist`'s Multi-Image Fusion prompt + Stage 2 `reference_images` (`maxItems: 3`).
-   - **Pass 3B (`Frame N`)**: Once `Frame 0` is downloaded, queue `Frame N` using `keyframe_artist`'s Delta-Edit prompt anchored directly on `reference_images: [frame_0_path]`.
-   - Save under `<project>/assets/keyframes/`, link via `cli.py db-link-media`, and **pause for user review**.
-4. **Stage 4 — Video Generation (`cinematographer` → `flow_generate` / `flow_continue`)**:
-   - **State the exact expected credit cost** before queuing paid video generation (`Omni 1.1 Flash` 360p/720p for drafts/transitions; `Veo 3.1` 8s Lite/Fast/Quality where needed).
-   - **Scene 1 Checkpoint**: Generate Scene 1 first (`first_frame: Frame 0`, `last_frame: Frame N`, or `Omni` + `reference_images`, or `flow_continue` when both start frame and character lock are needed), inspect **frame by frame at ~8 fps**, and **pause for user review** before queuing remaining scenes.
-5. **Stage 5 — Voice, Soundstage & Assembly (`voice_director` + `sound_designer` → `flow_assemble`)**:
-   - Synthesize voice tracks via Fish Audio (`s2.1-pro-free`) / `flow_narrate`, assemble with `flow_assemble` (`loudness`, `duck_music`, `inserts`, J/L-cut `trims`, and trimming `0.03–0.05s` AI audio overhang), run `flow_transcribe`, verify names/splits with the user, burn captions via `flow_captions`, and run `cli.py validate` / `db-ingest` / `db-link-media`.
-
-### C. Google Flow MCP Operational Rules
-1. **Single-Browser Concurrency Lock**: Only the Coordinator calls `flow_*` MCP tools (never multiple subagents concurrently). When any `flow_*` call returns `still_working: true`, poll exclusively with `flow_wait` until `finished: true`.
-2. **Use `flow_generate` (Not `flow_agent_images`) & Reference by Short Asset Name**: `flow_agent_images` rewrites prompts in Agent Mode and then searches the gallery by the input string, causing `"Not found"` errors. Always use `flow_generate` (`type: "image"`, 0 credits) and reference existing images/characters by their short `asset:<title>` or `asset:<character_name>` handle (from `flow_assets` / `flow_characters`) or local file path.
-3. **Short 1–2 Sentence `[FLOW COMPOSER PROMPT]` Block (20–45 Words Max)**: Because `flow-mcp` locates newly generated tiles by typing the prompt into Flow's gallery search bar, long paragraphs or special symbols (`#hex`, `@tags`, `[brackets]`, colons) trigger `"Not found"` search failures—and visual details are already carried by the attached `reference_images` or `first_frame`/`last_frame`. Therefore, every `art_director`, `keyframe_artist`, and `cinematographer` prompt must include a **`[FLOW COMPOSER EXECUTION]`** block containing: (a) the exact `reference_images` / `first_frame` / `last_frame` short asset handles, and (b) a **concise 1–2 sentence (`20–45 words max`), symbol-free `[FLOW COMPOSER PROMPT]`** stating only the camera framing/move and the specific pose or UI delta.
+1. **When to Commit:** Commit after each **accomplished task** (e.g., approved stage/scene milestone) or **major plugin change** (when a `.git` repository is initialized).
+2. **What to Commit (Text & Plugin Only):** Stage **only** text/config files (`scripts/`, `prompts/`) and plugin files (`.agents/plugins/openframe-animation-harness/`). **Never** commit `.env`, `*.env`, `.DS_Store`, `movie_memory.db`, or binary media (`*.mp4`, `*.wav`, `*.jpeg`, `*.png`).
+3. **Conventional Commits & Push Gate:** Verify `git status` and `git diff --staged` before committing with scoped Conventional Commits (`feat(scene-01): ...`, `refactor(plugin): ...`, `docs(agents): ...`). **Never `git push`** without explicit user confirmation.
