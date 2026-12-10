@@ -57,43 +57,28 @@ def _format_omni_prompt_text(omni_dict: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-_MODEL_ALIASES: Dict[str, str] = {
-    "nanobanana2.1": "nano-banana-2.1",
-    "nanobananapro": "nano-banana-pro",
-    "omni1.1flash": "omni-1.1-flash",
-    "omni1.2": "omni-1.2",
-    "omni1.2flash": "omni-1.2",
-    "veo3.1": "veo-3.1",
-    "veo3.1lite": "veo-3.1-lite",
-    "veo3.1fast": "veo-3.1-fast",
-    "veo3.1quality": "veo-3.1-quality",
-    "s2.1profree": "fish-s2.1-pro-free",
-    "fishs2.1profree": "fish-s2.1-pro-free",
-    "elevenv4": "elevenlabs-v4",
-    "elevenlabsv4": "elevenlabs-v4",
-    "elevenv4turbo": "elevenlabs-v4-turbo",
-    "elevenlabsv4turbo": "elevenlabs-v4-turbo",
-    "elevenv3": "elevenlabs-v3",
-    "elevenlabsv3": "elevenlabs-v3",
-    "elevenmultilingualv2": "elevenlabs-multilingual-v2",
-    "elevenlabsmultilingualv2": "elevenlabs-multilingual-v2",
-    "elevenflashv25": "elevenlabs-flash-v2.5",
-    "elevenlabsflashv2.5": "elevenlabs-flash-v2.5",
-}
-
-
-def _load_registry_model_lookup() -> Dict[str, str]:
-    lookup = dict(_MODEL_ALIASES)
+def _load_model_registry_maps() -> Tuple[Dict[str, str], Dict[str, str]]:
+    """Build (compact_alias -> canonical_model, canonical_model -> provider) strictly from model_registry.json."""
+    model_lookup: Dict[str, str] = {}
+    provider_lookup: Dict[str, str] = {}
     reg_path = Path(__file__).resolve().parents[2] / "model_registry.json"
     if reg_path.exists():
         try:
             data = json.loads(reg_path.read_text(encoding="utf-8"))
-            for key in data.get("models", {}):
-                compact = re.sub(r"[\s_-]+", "", str(key).lower())
-                lookup.setdefault(compact, str(key))
+            for key, entry in data.get("models", {}).items():
+                canonical = str(key)
+                compact = re.sub(r"[\s_-]+", "", canonical.lower())
+                model_lookup[compact] = canonical
+                for alias in entry.get("aliases", []) or []:
+                    a_compact = re.sub(r"[\s_-]+", "", str(alias).lower())
+                    if a_compact:
+                        model_lookup[a_compact] = canonical
+                prov = str(entry.get("provider") or "").strip()
+                if prov:
+                    provider_lookup[canonical] = prov
         except Exception:
             pass
-    return lookup
+    return model_lookup, provider_lookup
 
 
 def _normalize_model_name(model: str = "") -> str:
@@ -101,27 +86,18 @@ def _normalize_model_name(model: str = "") -> str:
     if not raw:
         return ""
     compact = re.sub(r"[\s_-]+", "", raw.lower())
-    lookup = _load_registry_model_lookup()
-    return lookup.get(compact, raw)
+    model_lookup, _ = _load_model_registry_maps()
+    return model_lookup.get(compact, raw)
 
 
 def _infer_provider(model: str = "", explicit_provider: str = "") -> str:
     if explicit_provider:
         return explicit_provider
-    m = (model or "").lower()
-    if not m:
+    canonical = _normalize_model_name(model)
+    if not canonical:
         return ""
-    if "fish" in m or "s2.1" in m:
-        return "fish_audio"
-    if "eleven" in m:
-        return "elevenlabs"
-    if "seedance" in m or "kling" in m or "higgsfield" in m or "flux" in m:
-        return "higgsfield"
-    if "ffmpeg" in m or "kokoro" in m:
-        return "local"
-    if any(k in m for k in ("veo", "omni", "nano", "imagen", "gemini", "google")):
-        return "google_flow"
-    return ""
+    _, provider_lookup = _load_model_registry_maps()
+    return provider_lookup.get(canonical, "")
 
 
 class MovieContinuityDB:

@@ -16,6 +16,8 @@
   },
   "models": {
     "nano-banana-2.1": {
+      "provider": "google_flow",
+      "aliases": ["Nano Banana 2.1"],
       "modality": "image",
       "model_group": "nanobanana",
       "prompt_skills": [
@@ -30,6 +32,8 @@
       "supports_aspect_ratios": ["16:9", "9:16", "1:1", "4:3", "3:4"]
     },
     "nano-banana-pro": {
+      "provider": "google_flow",
+      "aliases": ["Nano Banana Pro"],
       "modality": "image",
       "model_group": "nanobanana",
       "prompt_skills": [
@@ -44,6 +48,44 @@
       "supports_aspect_ratios": ["16:9", "9:16", "1:1", "4:3", "3:4"]
     },
     "veo-3.1": {
+      "provider": "google_flow",
+      "aliases": ["Veo 3.1", "veo_3_1"],
+      "modality": "video",
+      "model_group": "veo-omni",
+      "prompt_skills": ["generative-film-craft", "shot-transition-planner", "video-prompting_veo-omni"],
+      "execution_skill": "exec-google-flow",
+      "mcp_server": "flow",
+      "max_duration_sec": 10.0,
+      "discrete_durations_sec": [8],
+      "conditioning_modes": ["start_end_frames", "start_frame_only"]
+    },
+    "veo-3.1-lite": {
+      "provider": "google_flow",
+      "aliases": ["Veo 3.1 - Lite"],
+      "modality": "video",
+      "model_group": "veo-omni",
+      "prompt_skills": ["generative-film-craft", "shot-transition-planner", "video-prompting_veo-omni"],
+      "execution_skill": "exec-google-flow",
+      "mcp_server": "flow",
+      "max_duration_sec": 10.0,
+      "discrete_durations_sec": [8],
+      "conditioning_modes": ["start_end_frames", "start_frame_only"]
+    },
+    "veo-3.1-fast": {
+      "provider": "google_flow",
+      "aliases": ["Veo 3.1 - Fast"],
+      "modality": "video",
+      "model_group": "veo-omni",
+      "prompt_skills": ["generative-film-craft", "shot-transition-planner", "video-prompting_veo-omni"],
+      "execution_skill": "exec-google-flow",
+      "mcp_server": "flow",
+      "max_duration_sec": 10.0,
+      "discrete_durations_sec": [8],
+      "conditioning_modes": ["start_end_frames", "start_frame_only"]
+    },
+    "veo-3.1-quality": {
+      "provider": "google_flow",
+      "aliases": ["Veo 3.1 - Quality"],
       "modality": "video",
       "model_group": "veo-omni",
       "prompt_skills": ["generative-film-craft", "shot-transition-planner", "video-prompting_veo-omni"],
@@ -54,6 +96,8 @@
       "conditioning_modes": ["start_end_frames", "start_frame_only"]
     },
     "omni-1.1-flash": {
+      "provider": "google_flow",
+      "aliases": ["Omni 1.1 Flash"],
       "modality": "video",
       "model_group": "veo-omni",
       "prompt_skills": ["generative-film-craft", "shot-transition-planner", "video-prompting_veo-omni"],
@@ -65,6 +109,8 @@
       "conditioning_modes": ["reference_images", "start_end_frames", "start_frame_only", "chain_continue"]
     },
     "omni-1.2": {
+      "provider": "google_flow",
+      "aliases": ["Omni 1.2 Flash", "omni-1.2-flash"],
       "modality": "video",
       "model_group": "veo-omni",
       "prompt_skills": ["generative-film-craft", "shot-transition-planner", "video-prompting_veo-omni"],
@@ -77,6 +123,8 @@
       "conditioning_modes": ["reference_images", "video_ref", "start_end_frames", "start_frame_only", "chain_continue"]
     },
     "fish-s2.1-pro-free": {
+      "provider": "fish_audio",
+      "aliases": ["s2.1-pro-free"],
       "modality": "audio",
       "model_group": "fish-audio",
       "prompt_skills": ["tts-prompting", "tts-prompting_fish-audio"],
@@ -85,6 +133,8 @@
       "locked_speed": 1.0
     },
     "elevenlabs-v4": {
+      "provider": "elevenlabs",
+      "aliases": ["eleven_v4"],
       "modality": "audio",
       "model_group": "elevenlabs",
       "prompt_skills": ["tts-prompting", "tts-prompting_elevenlabs"],
@@ -93,6 +143,8 @@
       "locked_speed": 1.0
     },
     "elevenlabs-v4-turbo": {
+      "provider": "elevenlabs",
+      "aliases": ["eleven_v4_turbo"],
       "modality": "audio",
       "model_group": "elevenlabs",
       "prompt_skills": ["tts-prompting", "tts-prompting_elevenlabs"],
@@ -101,6 +153,8 @@
       "locked_speed": 1.0
     },
     "elevenlabs-v3": {
+      "provider": "elevenlabs",
+      "aliases": ["eleven_v3"],
       "modality": "audio",
       "model_group": "elevenlabs",
       "prompt_skills": ["tts-prompting", "tts-prompting_elevenlabs"],
@@ -109,6 +163,8 @@
       "locked_speed": 1.0
     },
     "elevenlabs-multilingual-v2": {
+      "provider": "elevenlabs",
+      "aliases": ["eleven_multilingual_v2"],
       "modality": "audio",
       "model_group": "elevenlabs",
       "prompt_skills": ["tts-prompting", "tts-prompting_elevenlabs"],
@@ -117,6 +173,8 @@
       "locked_speed": 1.0
     },
     "elevenlabs-flash-v2.5": {
+      "provider": "elevenlabs",
+      "aliases": ["eleven_flash_v2_5"],
       "modality": "audio",
       "model_group": "elevenlabs",
       "prompt_skills": ["tts-prompting", "tts-prompting_elevenlabs"],
@@ -124,7 +182,17 @@
       "mcp_server": "elevenlabs",
       "locked_speed": 1.0
     },
+    "elevenlabs-sound-effects": {
+      "provider": "elevenlabs",
+      "aliases": ["eleven_sound_effects"],
+      "modality": "audio",
+      "model_group": "elevenlabs",
+      "prompt_skills": ["soundstage-designer"],
+      "execution_skill": "exec-elevenlabs",
+      "mcp_server": "elevenlabs"
+    },
     "gemini-tts-flash": {
+      "provider": "google_flow",
       "modality": "audio",
       "model_group": "google-tts",
       "prompt_skills": ["tts-prompting", "tts-prompting_google-tts"],
@@ -133,11 +201,22 @@
       "locked_speed": 1.0
     },
     "kokoro": {
+      "provider": "local",
       "modality": "audio",
       "model_group": "google-tts",
       "prompt_skills": ["tts-prompting", "tts-prompting_google-tts"],
       "execution_skill": "exec-google-flow",
       "mcp_server": "flow",
+      "locked_speed": 1.0
+    },
+    "human_mic": {
+      "provider": "human_mic",
+      "aliases": ["ffmpeg_studio_clean"],
+      "modality": "audio",
+      "model_group": "local",
+      "prompt_skills": [],
+      "execution_skill": null,
+      "mcp_server": null,
       "locked_speed": 1.0
     }
   }
