@@ -1997,7 +1997,8 @@ class MovieContinuityDB:
             prov = str(a.get("provider") or "").lower()
             if prov in ("human_mic", "local", "kokoro"):
                 a = {**a, "credits": 0}
-            aud_groups.setdefault(f"audio:{a['shot_id']}", []).append(a)
+            stem = str(a.get("stem_type") or "DX").upper()
+            aud_groups.setdefault(f"audio:{a['shot_id']}:{stem}", []).append(a)
         for gk, rows in aud_groups.items():
             _summarize_group(gk, "stage5Audio", rows)
 
@@ -2016,7 +2017,8 @@ class MovieContinuityDB:
                 elif media_type == "Video":
                     gen_key = f"video:{r['shot_id']}"
                 else:
-                    gen_key = f"audio:{r['shot_id']}"
+                    stem = str(r.get("stem_type") or "DX").upper()
+                    gen_key = f"audio:{r['shot_id']}:{stem}"
 
                 grp = provider_shot_groups.setdefault(
                     (prov, gen_key),
