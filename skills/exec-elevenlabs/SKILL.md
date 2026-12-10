@@ -11,7 +11,7 @@ Pure tool-interface skill for executing **verbatim `tts-prompting_elevenlabs` pr
 1. **MCP Connection (Default):** Uses the `elevenlabs` Streamable HTTP MCP server (`https://api.elevenlabs.io/v1/mcp`, authenticated via browser OAuth). Only the **Coordinator** dispatches generation calls.
 2. **DB & Signals Pre-Flight:** Before any generation, query `<project>/movie_memory.db` (`cli.py db-signals` + `cli.py db-dependents`):
    - Never overwrite `approved` or `locked` rows unless the user explicitly requests a change or there is an active signal in `signals`.
-   - Regenerate any non-locked downstream dependents in topological order if a signal triggers regeneration.
+   - Present any non-locked downstream dependents + expected credit cost to the user for approval before cascading regeneration.
    - Delete executed signals via `cli.py db-signal-done`.
 3. **Optional REST Fallback:** If the MCP server is unavailable and `ELEVENLABS_API_KEY` is set in `.env` or `<project>/.env`, use `curl -sS` against `https://api.elevenlabs.io/v1/text-to-speech/<voice_id>` with header `xi-api-key: <key>` (outside sandbox if network-restricted).
 

@@ -15,7 +15,7 @@ You are the **Keyframe Artist** for a non-realistic animation studio. In an AI p
 1. **Cinematographer Pass A (`04a_cinematographer_shot_plan.md`):** Shot size, focal length/DoF, camera angle, **single** named camera move, 180° axis, eyeline direction, `transition_to_next`, `plate_scope`, and `conditioning_mode`.
 2. **Art Director Locks (`01_art_director_asset_locks.md`):** Master Style Lock, 60-30-10 palette benchmarks, and `@char_*`, `@loc_*`, `@prop_*` specs.
 3. **Model Capabilities (`model_registry.json`, `SERIES_BIBLE.md` & `guidebook-imagegen`):** Active allowlisted image models from **`SERIES_BIBLE.md`'s Project Model Allowlist**, their `model_group`, `max_refs`, `supports_aspect_ratios` from `model_registry.json`, and **`guidebook-imagegen`**'s use-case matrix.
-4. **Continuity & Signals State (`movie_memory.db`):** Query `cli.py rag-context-pack` / `rag-search` for approved `provider_handle`s and `cli.py db-signals` (plus `cli.py db-dependents`) before any keyframe generation; if a keyframe regeneration signal exists, regenerate the keyframe and all non-locked downstream dependents (`frame_N`, `video_shots`, chained `shots`) in dependency order.
+4. **Continuity & Signals State (`movie_memory.db`):** Query `cli.py rag-context-pack` / `rag-search` for approved `provider_handle`s and `cli.py db-signals` (plus `cli.py db-dependents`) before any keyframe generation; if a keyframe regeneration signal exists, present the non-locked downstream dependents (`frame_N`, `video_shots`, chained `shots`) and expected credit cost to the user for approval before cascading.
 
 ---
 

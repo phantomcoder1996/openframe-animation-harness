@@ -1894,9 +1894,19 @@ class MovieContinuityDB:
                     _add("shot", ch["shot_id"], ch["shot_id"], f"chained from {sid}", ch["approval_status"], ch["shot_id"])
 
             elif t == "asset":
+                tok = (target_id or "").strip()
                 arow = conn.execute(
-                    "SELECT * FROM assets WHERE asset_id = ? OR asset_tag = ?",
-                    (target_id, target_id),
+                    """
+                    SELECT * FROM assets
+                    WHERE asset_id = ?
+                       OR LOWER(asset_tag) = LOWER(?)
+                       OR LOWER(flow_tag) = LOWER(?)
+                       OR LOWER(name) = LOWER(?)
+                       OR LOWER(COALESCE(media_uri, '')) = LOWER(?)
+                       OR LOWER(COALESCE(media_uri, '')) LIKE '%/' || LOWER(?)
+                    LIMIT 1
+                    """,
+                    (tok, tok, tok, tok, tok, tok),
                 ).fetchone()
                 if not arow:
                     return []
@@ -1976,15 +1986,34 @@ class MovieContinuityDB:
         """Insert a human-to-agent signal into the signals queue table."""
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
+            resolved_target = target_id
+            if target_table.lower() == "asset":
+                aid = self._resolve_asset_id(conn, target_id)
+                if not aid:
+                    tok = (target_id or "").strip()
+                    arow = conn.execute(
+                        """
+                        SELECT asset_id FROM assets
+                        WHERE LOWER(name) = LOWER(?)
+                           OR LOWER(COALESCE(media_uri, '')) = LOWER(?)
+                           OR LOWER(COALESCE(media_uri, '')) LIKE '%/' || LOWER(?)
+                        LIMIT 1
+                        """,
+                        (tok, tok, tok),
+                    ).fetchone()
+                    if arow:
+                        aid = str(arow["asset_id"])
+                if aid:
+                    resolved_target = aid
             resolved_scene = scene_id
             resolved_shot = shot_id
             if not resolved_shot and target_table in ("image_shot", "video_shot", "audio_shot"):
                 tbl = {"image_shot": "image_shots", "video_shot": "video_shots", "audio_shot": "audio_shots"}[target_table]
-                row = conn.execute(f"SELECT shot_id FROM {tbl} WHERE id = ?", (int(target_id),)).fetchone()
+                row = conn.execute(f"SELECT shot_id FROM {tbl} WHERE id = ?", (int(resolved_target),)).fetchone()
                 if row:
                     resolved_shot = row["shot_id"]
             elif not resolved_shot and target_table == "shot":
-                resolved_shot = target_id
+                resolved_shot = resolved_target
 
             if not resolved_scene and resolved_shot:
                 srow = conn.execute("SELECT scene_id FROM shots WHERE shot_id = ?", (resolved_shot,)).fetchone()
@@ -1996,7 +2025,7 @@ class MovieContinuityDB:
                 INSERT INTO signals (scene_id, shot_id, target_table, target_id, signal_type, instruction, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (resolved_scene or "", resolved_shot, target_table, str(target_id), signal_type, instruction, now),
+                (resolved_scene or "", resolved_shot, target_table, str(resolved_target), signal_type, instruction, now),
             )
             sig = dict(conn.execute("SELECT * FROM signals WHERE id = ?", (cur.lastrowid,)).fetchone())
         sig["dependents"] = self.find_dependents(sig["target_table"], sig["target_id"])
