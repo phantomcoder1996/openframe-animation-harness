@@ -1911,9 +1911,12 @@ class MovieContinuityDB:
             "pending": sum(1 for x in all_items if (x.get("approval_status") or "pending") == "pending"),
         }
 
+        credits_summary = self._build_credits_summary(image_shots, video_shots, audio_shots)
+
         return {
             "database_path": str(self.db_path),
             "stats": stats,
+            "credits_summary": credits_summary,
             "assets": assets,
             "scenes": scenes,
             "shots": shots,
@@ -1922,6 +1925,89 @@ class MovieContinuityDB:
             "audio_shots": audio_shots,
             "signals": signals,
             "search_results": search_results,
+        }
+
+    @staticmethod
+    def _build_credits_summary(
+        image_shots: List[Dict[str, Any]],
+        video_shots: List[Dict[str, Any]],
+        audio_shots: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Compute exact per-stage and per-item credit rollups from actual take rows."""
+        generations: Dict[str, int] = {}
+        details: Dict[str, Dict[str, Any]] = {}
+        stages: Dict[str, int] = {
+            "stage1Script": 0,
+            "stage2Plates": 0,
+            "stage3Keyframes": 0,
+            "stage4Video": 0,
+            "stage5Audio": 0,
+        }
+        total_wasted = 0
+        total_regens = 0
+
+        def _summarize_group(gen_key: str, stage_key: str, rows: List[Dict[str, Any]]) -> None:
+            nonlocal total_wasted, total_regens
+            if not rows:
+                return
+            take_credits = [max(0, int(r.get("credits") or 0)) for r in rows]
+            total_gen = sum(take_credits)
+            # Pick the active (locked/approved) take, falling back to latest take
+            active = next(
+                (r for r in reversed(rows) if r.get("approval_status") in ("locked", "approved")),
+                rows[-1],
+            )
+            active_credits = max(0, int(active.get("credits") or 0))
+            wasted = max(0, total_gen - active_credits) if len(rows) > 1 else 0
+            regens = max(0, len(rows) - 1)
+            model = str(active.get("model") or "").strip()
+
+            generations[gen_key] = total_gen
+            stages[stage_key] += total_gen
+            total_wasted += wasted
+            total_regens += regens
+            entry: Dict[str, Any] = {
+                "unitCost": active_credits,
+                "regens": regens,
+                "totalCredits": total_gen,
+                "wastedCredits": wasted,
+            }
+            if model:
+                entry["model"] = model
+            details[gen_key] = entry
+
+        kf_groups: Dict[str, List[Dict[str, Any]]] = {}
+        for im in image_shots:
+            role_suffix = "FN" if (im.get("frame_role") or "").lower() == "frame_n" else "F0"
+            kf_groups.setdefault(f"kf:{im['shot_id']}:{role_suffix}", []).append(im)
+        for gk, rows in kf_groups.items():
+            _summarize_group(gk, "stage3Keyframes", rows)
+
+        vid_groups: Dict[str, List[Dict[str, Any]]] = {}
+        for v in video_shots:
+            vid_groups.setdefault(f"video:{v['shot_id']}", []).append(v)
+        for gk, rows in vid_groups.items():
+            _summarize_group(gk, "stage4Video", rows)
+
+        aud_groups: Dict[str, List[Dict[str, Any]]] = {}
+        for a in audio_shots:
+            # Only credit-billed providers (e.g. google_flow) count toward Flow credit stages;
+            # human_mic/local/kokoro are free (0) and elevenlabs bills in characters, not Flow credits.
+            prov = str(a.get("provider") or "").lower()
+            if prov != "google_flow":
+                a = {**a, "credits": 0}
+            aud_groups.setdefault(f"audio:{a['shot_id']}", []).append(a)
+        for gk, rows in aud_groups.items():
+            _summarize_group(gk, "stage5Audio", rows)
+
+        total_credits = sum(stages.values())
+        return {
+            "total": total_credits,
+            "wasted": total_wasted,
+            "regens": total_regens,
+            "stages": stages,
+            "generations": generations,
+            "details": details,
         }
 
     def validate_db(self) -> Dict[str, Any]:
