@@ -70,7 +70,7 @@ Consistent naming lets the Coordinator and `model_registry.json` auto-discover a
 ## 4. Core Rules to Follow
 
 1. **The Iron Law (Zero Ad-Hoc Prompts):** The Coordinator never invents or rewrites prompts inline. Always route prompt creation/fixes to the owning agent and execute the verbatim saved prompt.
-2. **`movie_memory.db` as Single Source of Truth:** All asset locks, takes, credits, and regeneration signals live in `<project>/movie_memory.db`. Never reintroduce `STUDIO_TRUTH.json`.
+2. **`movie_memory.db` as Single Source of Truth:** All asset locks, takes, credits, and regeneration signals live in `<project>/movie_memory.db`. Never reintroduce `STUDIO_TRUTH.json` or a duplicate `project_master.json` (`validate --db` and `export --db` operate directly on SQLite).
 3. **Provider-Agnostic Schema & Handles:** Always use `asset_tag` (`@char_*`, `@loc_*`, `@prop_*`, `@voice_*`) and `provider` + `provider_handle` in manifests, skills, and DB calls—never tie core schemas or CLI contracts to a single provider (`flow_handle` / `flow_tag`).
 4. **Modality-Accurate DB Registration:** Use `db-link-media` for `image_shots`, `video_shots`, and `assets`, and `db-record-audio` for `audio_shots`. Always pass the exact prompt, `--provider`, `--model`, `--provider-handle`, and `--credits` that produced the take, and never pass keyframe/take filenames as `--shot-id`.
 5. **Keep the Plugin Project-Agnostic:** Never hardcode character names, project folder names, or single-language assumptions into agents, skills, or `tools/studio_toolkit/`.

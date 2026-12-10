@@ -1923,3 +1923,217 @@ class MovieContinuityDB:
             "signals": signals,
             "search_results": search_results,
         }
+
+    def validate_db(self) -> Dict[str, Any]:
+        """Validate movie_memory.db directly (assets, shots, durations, tags, and media takes)."""
+        errors: List[str] = []
+        warnings: List[str] = []
+        valid_statuses = {"pending", "approved", "locked", "rejected"}
+
+        registry_path = Path(__file__).resolve().parents[2] / "model_registry.json"
+        model_ceilings: Dict[str, float] = {}
+        if registry_path.exists():
+            try:
+                reg = json.loads(registry_path.read_text(encoding="utf-8"))
+                for k, v in reg.get("models", {}).items():
+                    if "max_duration_sec" in v:
+                        model_ceilings[k.lower()] = float(v["max_duration_sec"])
+                        disp = str(v.get("display_name") or "").lower()
+                        if disp:
+                            model_ceilings[disp] = float(v["max_duration_sec"])
+            except Exception:
+                pass
+
+        with self._connect() as conn:
+            assets = [dict(r) for r in conn.execute("SELECT * FROM assets").fetchall()]
+            scenes = [dict(r) for r in conn.execute("SELECT * FROM scenes").fetchall()]
+            shots = [dict(r) for r in conn.execute("SELECT * FROM shots ORDER BY scene_id, shot_number").fetchall()]
+            imgs = [dict(r) for r in conn.execute("SELECT * FROM image_shots").fetchall()]
+            vids = [dict(r) for r in conn.execute("SELECT * FROM video_shots").fetchall()]
+
+        seen_tags: Dict[str, str] = {}
+        for a in assets:
+            aid = a.get("asset_id") or ""
+            tag = a.get("asset_tag") or a.get("flow_tag") or ""
+            if not tag or not tag.startswith("@"):
+                errors.append(f"[assets] '{aid}' missing '@'-prefixed asset_tag ('{tag}').")
+            else:
+                low = tag.lower()
+                if low in seen_tags:
+                    errors.append(f"[assets] Duplicate asset_tag '{tag}' on '{aid}' and '{seen_tags[low]}'.")
+                else:
+                    seen_tags[low] = aid
+            st = (a.get("approval_status") or "pending").lower()
+            if st not in valid_statuses:
+                errors.append(f"[assets] '{aid}' has invalid approval_status '{st}'.")
+
+        vids_by_shot: Dict[str, List[Dict[str, Any]]] = {}
+        for v in vids:
+            vids_by_shot.setdefault(v["shot_id"], []).append(v)
+        imgs_by_shot: Dict[str, List[Dict[str, Any]]] = {}
+        for im in imgs:
+            imgs_by_shot.setdefault(im["shot_id"], []).append(im)
+
+        for sh in shots:
+            sid = sh["shot_id"]
+            if re.search(r"(_frame_[0Nn]|__take\d+)", sid):
+                errors.append(f"[shots] '{sid}' looks like a keyframe/take filename rather than a base shot_id.")
+            st = (sh.get("approval_status") or "pending").lower()
+            if st not in valid_statuses:
+                errors.append(f"[shots] '{sid}' has invalid approval_status '{st}'.")
+            loc = sh.get("location_tag") or ""
+            if loc and not loc.startswith("@"):
+                errors.append(f"[shots] '{sid}' location_tag '{loc}' must start with '@'.")
+            dur = sh.get("duration_seconds")
+            shot_vids = vids_by_shot.get(sid, [])
+            active_vid = next((v for v in reversed(shot_vids) if v.get("approval_status") in ("locked", "approved")), None)
+            ceiling = 10.0
+            if active_vid and active_vid.get("model"):
+                m_low = str(active_vid["model"]).lower()
+                ceiling = model_ceilings.get(m_low, 15.0 if "omni 1.2" in m_low or "omni-1.2" in m_low else 10.0)
+            if dur is not None and dur > ceiling:
+                errors.append(f"[shots] '{sid}' duration {dur}s exceeds active model ceiling ({ceiling}s).")
+            if sh.get("character_tags_json") in (None, "", "[]") and sh.get("prop_tags_json") in (None, "", "[]"):
+                warnings.append(f"[shots] '{sid}' has empty character_tags_json and prop_tags_json (reduces rag-search tag recall).")
+            for im in imgs_by_shot.get(sid, []):
+                if im.get("approval_status") in ("approved", "locked") and not (im.get("prompt") or "").strip():
+                    warnings.append(f"[image_shots] '{sid}' ({im.get('frame_role')} take {im.get('take_number')}) is {im.get('approval_status')} with empty prompt.")
+            for v in shot_vids:
+                if v.get("approval_status") in ("approved", "locked") and not (v.get("prompt") or "").strip():
+                    warnings.append(f"[video_shots] '{sid}' (take {v.get('take_number')}) is {v.get('approval_status')} with empty prompt.")
+
+        return {
+            "valid": len(errors) == 0,
+            "errors": errors,
+            "warnings": warnings,
+            "summary": {
+                "assets": len(assets),
+                "scenes": len(scenes),
+                "shots": len(shots),
+                "image_shots": len(imgs),
+                "video_shots": len(vids),
+            },
+        }
+
+    def export_manifest_dict(self) -> Dict[str, Any]:
+        """Build an exporter-compatible project manifest dictionary directly from movie_memory.db."""
+        with self._connect() as conn:
+            assets = [dict(r) for r in conn.execute("SELECT * FROM assets ORDER BY category, asset_id").fetchall()]
+            scenes = [dict(r) for r in conn.execute("SELECT * FROM scenes ORDER BY scene_id").fetchall()]
+            shots = [dict(r) for r in conn.execute("SELECT * FROM shots ORDER BY scene_id, shot_number").fetchall()]
+            imgs = [dict(r) for r in conn.execute("SELECT * FROM image_shots ORDER BY shot_id, frame_role, take_number").fetchall()]
+            vids = [dict(r) for r in conn.execute("SELECT * FROM video_shots ORDER BY shot_id, take_number").fetchall()]
+            auds = [dict(r) for r in conn.execute("SELECT * FROM audio_shots ORDER BY shot_id, stem_type, take_number").fetchall()]
+
+        cat_map = {
+            "character": "characters",
+            "characters": "characters",
+            "location": "locations",
+            "locations": "locations",
+            "prop": "props",
+            "props": "props",
+            "voice": "voices",
+            "voices": "voices",
+        }
+        asset_registry: Dict[str, List[Dict[str, Any]]] = {
+            "characters": [],
+            "locations": [],
+            "props": [],
+            "voices": [],
+        }
+        for a in assets:
+            bucket = cat_map.get((a.get("category") or "").lower(), "props")
+            tag = a.get("asset_tag") or a.get("flow_tag") or ""
+            entry = {
+                "asset_id": a["asset_id"],
+                "asset_tag": tag,
+                "name": a.get("name") or a["asset_id"],
+                "description": a.get("description") or "",
+                "locking_prompt": a.get("locking_prompt") or "",
+                "provider": a.get("provider") or "",
+                "provider_handle": a.get("provider_handle") or "",
+                "media_uri": a.get("media_uri") or "",
+            }
+            if bucket == "voices":
+                entry["voice_prompt"] = entry["locking_prompt"]
+            asset_registry[bucket].append(entry)
+
+        imgs_by_shot: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        for im in imgs:
+            role = im.get("frame_role") or "frame_0"
+            prev = imgs_by_shot.setdefault(im["shot_id"], {}).get(role)
+            if prev is None or im.get("approval_status") in ("locked", "approved"):
+                imgs_by_shot[im["shot_id"]][role] = im
+
+        vids_by_shot: Dict[str, Dict[str, Any]] = {}
+        for v in vids:
+            prev = vids_by_shot.get(v["shot_id"])
+            if prev is None or v.get("approval_status") in ("locked", "approved"):
+                vids_by_shot[v["shot_id"]] = v
+
+        shots_by_scene: Dict[str, List[Dict[str, Any]]] = {}
+        for sh in shots:
+            sid = sh["shot_id"]
+            f0 = imgs_by_shot.get(sid, {}).get("frame_0", {})
+            fn = imgs_by_shot.get(sid, {}).get("frame_N", {})
+            v = vids_by_shot.get(sid, {})
+            trans = {}
+            try:
+                trans = json.loads(sh.get("transition_json") or "{}")
+            except Exception:
+                pass
+            shots_by_scene.setdefault(sh["scene_id"], []).append({
+                "shot_id": sid,
+                "shot_number": sh.get("shot_number", 1),
+                "shot_type": sh.get("shot_type") or "video",
+                "duration_seconds": sh.get("duration_seconds") or 8.0,
+                "camera_specs": {
+                    "shot_size": sh.get("shot_type") or "",
+                    "focal_length": sh.get("focal_length") or "",
+                    "camera_angle": sh.get("camera_angle") or "",
+                    "camera_movement": sh.get("camera_motion") or "",
+                },
+                "lighting_stage": sh.get("lighting_vector") or "",
+                "keyframe_prompts": {
+                    "start_frame_prompt": f0.get("prompt") or "",
+                    "end_frame_prompt": fn.get("prompt") or "",
+                    "start_frame_uri": f0.get("image_path") or "",
+                    "end_frame_uri": fn.get("image_path") or "",
+                },
+                "generation_prompt": v.get("prompt") or "",
+                "rendered_video_uri": v.get("video_path") or "",
+                "transition_to_next": trans,
+            })
+
+        scene_list = []
+        for sc in scenes:
+            sc_id = sc["scene_id"]
+            sc_shots = shots_by_scene.get(sc_id, [])
+            loc_tag = sc_shots[0].get("location_tag", "") if sc_shots else ""
+            scene_list.append({
+                "scene_manifest": {
+                    "scene_id": sc_id,
+                    "narrative_title": sc.get("narrative_title") or sc_id,
+                    "master_environment": {"location_id": loc_tag},
+                    "shot_sequence": sc_shots,
+                }
+            })
+
+        dialogue_lines = []
+        for au in auds:
+            if (au.get("stem_type") or "DX").upper() == "DX":
+                dialogue_lines.append({
+                    "line_id": f"{au['shot_id']}_t{au.get('take_number', 1)}",
+                    "shot_id": au["shot_id"],
+                    "language": au.get("language") or "en",
+                    "text": au.get("prompt") or "",
+                    "audio_uri": au.get("audio_path") or "",
+                    "provider": au.get("provider") or "",
+                    "model": au.get("model") or "",
+                })
+
+        return {
+            "asset_registry": asset_registry,
+            "scenes": scene_list,
+            "audio_package": {"dialogue_lines": dialogue_lines},
+        }

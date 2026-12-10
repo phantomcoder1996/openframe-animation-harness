@@ -43,6 +43,40 @@ except ImportError:
 
 
 def cmd_validate(args):
+    db_path = Path(args.db) if getattr(args, "db", None) else None
+    if not db_path and args.project_file and args.project_file.endswith(".db"):
+        db_path = Path(args.project_file)
+    if not db_path and not args.project_file:
+        default_db = Path("./movie_memory.db")
+        if default_db.exists():
+            db_path = default_db
+
+    if db_path is not None:
+        if not db_path.exists():
+            print(f"Error: Database '{db_path}' does not exist.", file=sys.stderr)
+            sys.exit(1)
+        db = MovieContinuityDB(db_path)
+        res = db.validate_db()
+        s = res["summary"]
+        print(
+            f"==> Validating SQLite DB: {db_path}\n"
+            f"  [✓] Checked {s['assets']} assets, {s['scenes']} scenes, {s['shots']} shots, "
+            f"{s['image_shots']} image_shots, {s['video_shots']} video_shots."
+        )
+        for w in res["warnings"]:
+            print(f"  [WARN] {w}")
+        if not res["valid"]:
+            print("\n[!] DB VALIDATION FAILED with errors:")
+            for err in res["errors"]:
+                print(f"  - {err}")
+            sys.exit(1)
+        print("\n[SUCCESS] movie_memory.db passed all deterministic checks.")
+        return
+
+    if not args.project_file:
+        print("Error: Provide --db <movie_memory.db> or a <project_or_scene.json> path.", file=sys.stderr)
+        sys.exit(1)
+
     filepath = Path(args.project_file)
     if not filepath.exists():
         print(f"Error: File '{filepath}' does not exist.", file=sys.stderr)
@@ -128,8 +162,56 @@ def cmd_validate(args):
 
 
 def cmd_export(args):
-    filepath = Path(args.project_file)
-    output_dir = Path(args.output_dir)
+    # Support both `export <project.json> <output_dir>` and `export --db <db> <output_dir>`
+    if args.arg1 and args.arg2:
+        project_file, output_dir_str = args.arg1, args.arg2
+    elif args.arg1 and not args.arg2:
+        project_file, output_dir_str = None, args.arg1
+    else:
+        project_file, output_dir_str = None, args.out
+
+    if not output_dir_str:
+        print("Error: Provide an output directory (e.g. `cli.py export --db movie_memory.db ./exported`).", file=sys.stderr)
+        sys.exit(1)
+
+    output_dir = Path(output_dir_str)
+    db_path = Path(args.db) if getattr(args, "db", None) else None
+    if not db_path and project_file and project_file.endswith(".db"):
+        db_path = Path(project_file)
+    if not db_path and not project_file:
+        default_db = Path("./movie_memory.db")
+        if default_db.exists():
+            db_path = default_db
+
+    if db_path is not None:
+        if not db_path.exists():
+            print(f"Error: Database '{db_path}' does not exist.", file=sys.stderr)
+            sys.exit(1)
+        db = MovieContinuityDB(db_path)
+        res = db.validate_db()
+        if not res["valid"]:
+            print(
+                f"[!] DB validation failed with {len(res['errors'])} error(s). Cannot export invalid DB.",
+                file=sys.stderr,
+            )
+            for e in res["errors"]:
+                print(f"  - {e}", file=sys.stderr)
+            sys.exit(1)
+        data = db.export_manifest_dict()
+        print(f"==> Exporting production package from '{db_path}' to '{output_dir}'...")
+        stats = export_production_package(data, output_dir)
+        print(
+            f"\n[SUCCESS] Export complete! Generated {stats['files_created']} files across "
+            f"{stats['scenes_exported']} scenes, {stats['assets_locked']} locked assets, "
+            f"and {stats['keyframes_exported']} Start/End keyframe prompts."
+        )
+        return
+
+    if not project_file:
+        print("Error: Provide --db <movie_memory.db> or a <project_or_scene.json> path.", file=sys.stderr)
+        sys.exit(1)
+
+    filepath = Path(project_file)
 
     if not filepath.exists():
         print(f"Error: File '{filepath}' does not exist.", file=sys.stderr)
@@ -280,39 +362,17 @@ def cmd_init(args):
             shutil.copy2(tpl, dest)
         print(f"  [✓] Standard prompt templates copied to {target / 'templates'}.")
 
-    # 3. Create project_master.json
-    project_master_path = target / "project_master.json"
-    if not project_master_path.exists():
-        master_data = {
-            "project_title": title,
-            "logline": logline,
-            "visual_archetype": "Cinematic 3D Animation / High Aesthetic Realism",
-            "color_space": "Rec.709",
-            "aspect_ratio": "16:9",
-            "frame_rate_fps": 24,
-            "asset_registry": {
-                "characters": [],
-                "locations": [],
-                "props": []
-            },
-            "world_state_timeline": [],
-            "scenes": []
-        }
-        project_master_path.write_text(json.dumps(master_data, indent=2), encoding="utf-8")
-        print(f"  [✓] Scaffolded master project manifest: {project_master_path.name}")
-    else:
-        print(f"  [!] {project_master_path.name} already exists. Skipping overwrite.")
-
-    # 4. Initialize Movie Continuity RAG DB
+    # 3. Initialize Movie Continuity RAG DB (sole source of truth; no redundant project_master.json)
     db_path = target / "movie_memory.db"
     db = MovieContinuityDB(str(db_path))
     print(f"  [✓] Movie Continuity RAG DB initialized at {db_path.name}")
 
     print("\n🎉 Studio Project initialized successfully!")
     print(f"Next steps:")
-    print(f"  1. Register your characters, locations, and props in 'project_master.json'")
+    print(f"  1. Lock Creative Direction & Model Allowlist in 'SERIES_BIBLE.md'")
     print(f"  2. Generate your initial asset turnaround sheets via Art Director")
-    print(f"  3. Ingest assets into RAG: python3 {current_file.name} db-ingest project_master.json")
+    print(f"  3. Register assets & shots directly in '{db_path.name}' via db-update / db-link-media")
+    print(f"  4. Validate anytime with: python3 {current_file.name} validate --db {db_path}")
 
 
 def cmd_db_export_json(args):
@@ -421,16 +481,19 @@ def main():
 
     # 1. validate
     val_p = subparsers.add_parser(
-        "validate", help="Validate project/scene JSON manifest against schemas and rules"
+        "validate", help="Validate movie_memory.db (preferred) or a project/scene JSON manifest"
     )
-    val_p.add_argument("project_file", help="Path to project or scene master JSON file")
+    val_p.add_argument("project_file", nargs="?", default=None, help="Optional path to project/scene JSON or .db file")
+    val_p.add_argument("--db", default=None, help="Path to SQLite Continuity DB (e.g. ./movie_memory.db)")
 
     # 2. export
     exp_p = subparsers.add_parser(
-        "export", help="Export project/scene data to full production folder hierarchy"
+        "export", help="Export movie_memory.db (preferred) or a project/scene JSON to production folder hierarchy"
     )
-    exp_p.add_argument("project_file", help="Path to project or scene master JSON file")
-    exp_p.add_argument("output_dir", help="Target output folder path")
+    exp_p.add_argument("arg1", nargs="?", default=None, help="Output dir (with --db) or project/scene JSON file")
+    exp_p.add_argument("arg2", nargs="?", default=None, help="Output dir when project/scene JSON is passed first")
+    exp_p.add_argument("--db", default=None, help="Path to SQLite Continuity DB (e.g. ./movie_memory.db)")
+    exp_p.add_argument("--out", default=None, help="Optional output folder path")
 
     # 3. db-ingest
     ing_p = subparsers.add_parser(

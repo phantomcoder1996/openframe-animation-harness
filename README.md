@@ -113,11 +113,15 @@ python3 tools/studio_toolkit/cli.py db-link-media --db /path/to/my-movie/movie_m
 # 5. Register an audio stem take (DX, SFX, MX, AMB)
 python3 tools/studio_toolkit/cli.py db-record-audio --db /path/to/my-movie/movie_memory.db --shot-id SCENE_01_SHOT_01 --audio-path assets/audio/SCENE_01_SHOT_01_dx.wav --stem-type DX --language en --provider elevenlabs --model eleven_v3 --provider-handle "<voice_id>" --prompt "<exact prompt sent>" --status approved
 
-# 6. Validate scene manifests before final export
-python3 tools/studio_toolkit/cli.py validate /path/to/my-movie/scenes/scene_01.json
+# 6. Validate movie_memory.db directly (no redundant project_master.json needed)
+python3 tools/studio_toolkit/cli.py validate --db /path/to/my-movie/movie_memory.db
+
+# 7. Export prompt cards & folder hierarchy directly from movie_memory.db
+python3 tools/studio_toolkit/cli.py export --db /path/to/my-movie/movie_memory.db /path/to/my-movie/exported_package
 ```
 
 ### Continuity & Database Consistency Guarantees
+- **No Redundant `project_master.json`:** `cli.py init` does not scaffold `project_master.json`. `SERIES_BIBLE.md` holds the creative direction & model allowlist, and `movie_memory.db` is the sole structured source of truth (`validate --db` and `export --db` read directly from SQLite; `db-ingest` remains available for optional JSON import).
 - **Provider-Agnostic Identifiers:** Use `asset_tag` (`@char_*`, `@loc_*`, `@prop_*`, `@voice_*`) as the canonical cross-scene tag and `provider` + `provider_handle` for provider-specific handles (avoid provider-locked `flow_handle` / `flow_tag` naming).
 - **Right Command per Modality:** Use `db-link-media` for `image_shots`, `video_shots`, and `assets` (updating `media_uri`, `provider`, `provider_handle`, `locking_prompt`, and `approval_status`), and use `db-record-audio` for `audio_shots` (`DX`, `SFX`, `MX`, `AMB`).
 - **Always Populate Entity Tags & Exact Prompts:** Keep `character_tags_json`, `prop_tags_json`, and `@`-prefixed `location_tag` populated on every shot via `db-ingest` so `rag-search` and `rag-context-pack` can retrieve shots by entity tag, and always pass the exact prompt, `--provider`, `--model`, `--provider-handle`, and `--credits` that produced each take.
