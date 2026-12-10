@@ -2012,7 +2012,7 @@ class MovieContinuityDB:
                 is_active = r.get("approval_status") in ("locked", "approved")
                 p_entry = provider_acc.setdefault(
                     prov,
-                    {"provider": prov, "total": 0, "effective": 0, "wasted": 0, "regens": 0, "count": 0, "models": {}},
+                    {"provider": prov, "total": 0, "effective": 0, "wasted": 0, "regens": 0, "count": 0, "models": {}, "shots": {}},
                 )
                 p_entry["total"] += cr
                 if is_active:
@@ -2035,6 +2035,27 @@ class MovieContinuityDB:
                     m_entry["wasted"] += cr
                     m_entry["regens"] += 1
 
+                if media_type == "Image":
+                    role_suffix = "FN" if (r.get("frame_role") or "").lower() == "frame_n" else "F0"
+                    gen_key = f"kf:{r['shot_id']}:{role_suffix}"
+                elif media_type == "Video":
+                    gen_key = f"video:{r['shot_id']}"
+                else:
+                    gen_key = f"audio:{r['shot_id']}"
+
+                s_entry = p_entry["shots"].setdefault(
+                    gen_key,
+                    {"genKey": gen_key, "mediaType": media_type, "model": model, "count": 0, "regens": 0, "effective": 0, "wasted": 0, "total": 0},
+                )
+                s_entry["count"] += 1
+                s_entry["total"] += cr
+                if is_active:
+                    s_entry["effective"] += cr
+                    s_entry["model"] = model
+                else:
+                    s_entry["wasted"] += cr
+                    s_entry["regens"] += 1
+
         _add_take_rows("Image", image_shots)
         _add_take_rows("Video", video_shots)
         _add_take_rows("Audio", audio_shots)
@@ -2045,6 +2066,10 @@ class MovieContinuityDB:
                 p_entry["models"].values(),
                 key=lambda x: (-x["total"], -x["count"], x["model"]),
             )
+            shots_list = sorted(
+                p_entry["shots"].values(),
+                key=lambda x: (-x["total"], x["mediaType"], x["genKey"]),
+            )
             by_provider.append(
                 {
                     "provider": p_entry["provider"],
@@ -2054,6 +2079,7 @@ class MovieContinuityDB:
                     "regens": p_entry["regens"],
                     "count": p_entry["count"],
                     "models": models_list,
+                    "shots": shots_list,
                 }
             )
         by_provider.sort(key=lambda x: (-x["total"], -x["count"], x["provider"]))
