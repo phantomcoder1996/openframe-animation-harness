@@ -2001,40 +2001,15 @@ class MovieContinuityDB:
         for gk, rows in aud_groups.items():
             _summarize_group(gk, "stage5Audio", rows)
 
-        # Build exact per-provider & per-model breakdown directly from take rows
-        provider_acc: Dict[str, Dict[str, Any]] = {}
+        # Build exact per-provider, per-model & per-shot breakdown directly from take rows
+        # Group by (provider, gen_key) so each shot appears once per provider and regens are counted per provider.
+        provider_shot_groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
 
-        def _add_take_rows(media_type: str, rows: List[Dict[str, Any]]) -> None:
+        def _collect_take_rows(media_type: str, rows: List[Dict[str, Any]]) -> None:
             for r in rows:
                 model = str(r.get("model") or "").strip() or media_type
                 prov = _infer_provider(model, str(r.get("provider") or "").strip()) or "google_flow"
                 cr = 0 if prov in ("human_mic", "local", "kokoro") else max(0, int(r.get("credits") or 0))
-                is_active = r.get("approval_status") in ("locked", "approved")
-                p_entry = provider_acc.setdefault(
-                    prov,
-                    {"provider": prov, "total": 0, "effective": 0, "wasted": 0, "regens": 0, "count": 0, "models": {}, "shots": {}},
-                )
-                p_entry["total"] += cr
-                if is_active:
-                    p_entry["effective"] += cr
-                else:
-                    p_entry["wasted"] += cr
-                    p_entry["regens"] += 1
-                p_entry["count"] += 1
-
-                m_key = f"{media_type}::{model}"
-                m_entry = p_entry["models"].setdefault(
-                    m_key,
-                    {"model": model, "mediaType": media_type, "count": 0, "regens": 0, "effective": 0, "wasted": 0, "total": 0},
-                )
-                m_entry["count"] += 1
-                m_entry["total"] += cr
-                if is_active:
-                    m_entry["effective"] += cr
-                else:
-                    m_entry["wasted"] += cr
-                    m_entry["regens"] += 1
-
                 if media_type == "Image":
                     role_suffix = "FN" if (r.get("frame_role") or "").lower() == "frame_n" else "F0"
                     gen_key = f"kf:{r['shot_id']}:{role_suffix}"
@@ -2043,22 +2018,76 @@ class MovieContinuityDB:
                 else:
                     gen_key = f"audio:{r['shot_id']}"
 
-                s_entry = p_entry["shots"].setdefault(
-                    gen_key,
-                    {"genKey": gen_key, "mediaType": media_type, "model": model, "count": 0, "regens": 0, "effective": 0, "wasted": 0, "total": 0},
+                grp = provider_shot_groups.setdefault(
+                    (prov, gen_key),
+                    {"provider": prov, "genKey": gen_key, "mediaType": media_type, "takes": []},
                 )
-                s_entry["count"] += 1
-                s_entry["total"] += cr
-                if is_active:
-                    s_entry["effective"] += cr
-                    s_entry["model"] = model
-                else:
-                    s_entry["wasted"] += cr
-                    s_entry["regens"] += 1
+                grp["takes"].append({"model": model, "credits": cr, "approval_status": r.get("approval_status")})
 
-        _add_take_rows("Image", image_shots)
-        _add_take_rows("Video", video_shots)
-        _add_take_rows("Audio", audio_shots)
+        _collect_take_rows("Image", image_shots)
+        _collect_take_rows("Video", video_shots)
+        _collect_take_rows("Audio", audio_shots)
+
+        provider_acc: Dict[str, Dict[str, Any]] = {}
+        for (prov, gen_key), grp in provider_shot_groups.items():
+            takes = grp["takes"]
+            media_type = grp["mediaType"]
+            count = len(takes)
+            regens = max(0, count - 1)
+            total_gen = sum(t["credits"] for t in takes)
+            active = next(
+                (t for t in reversed(takes) if t["approval_status"] in ("locked", "approved")),
+                takes[-1],
+            )
+            active_credits = active["credits"]
+            wasted = max(0, total_gen - active_credits) if count > 1 else 0
+            effective = max(0, total_gen - wasted)
+
+            p_entry = provider_acc.setdefault(
+                prov,
+                {"provider": prov, "total": 0, "effective": 0, "wasted": 0, "regens": 0, "count": 0, "models": {}, "shots": []},
+            )
+            p_entry["total"] += total_gen
+            p_entry["effective"] += effective
+            p_entry["wasted"] += wasted
+            p_entry["regens"] += regens
+            p_entry["count"] += count
+            p_entry["shots"].append(
+                {
+                    "genKey": gen_key,
+                    "mediaType": media_type,
+                    "model": active["model"],
+                    "count": count,
+                    "regens": regens,
+                    "effective": effective,
+                    "wasted": wasted,
+                    "total": total_gen,
+                }
+            )
+
+            # Attribute per-model takes and regens within this (provider, gen_key)
+            by_model_takes: Dict[str, List[Dict[str, Any]]] = {}
+            for t in takes:
+                by_model_takes.setdefault(t["model"], []).append(t)
+            for m_name, m_takes in by_model_takes.items():
+                m_key = f"{media_type}::{m_name}"
+                m_entry = p_entry["models"].setdefault(
+                    m_key,
+                    {"model": m_name, "mediaType": media_type, "count": 0, "regens": 0, "effective": 0, "wasted": 0, "total": 0},
+                )
+                m_count = len(m_takes)
+                m_total = sum(t["credits"] for t in m_takes)
+                m_active = next(
+                    (t for t in reversed(m_takes) if t["approval_status"] in ("locked", "approved")),
+                    m_takes[-1],
+                )
+                m_wasted = max(0, m_total - m_active["credits"]) if m_count > 1 else 0
+                m_effective = max(0, m_total - m_wasted)
+                m_entry["count"] += m_count
+                m_entry["regens"] += max(0, m_count - 1)
+                m_entry["total"] += m_total
+                m_entry["effective"] += m_effective
+                m_entry["wasted"] += m_wasted
 
         by_provider = []
         for p_entry in provider_acc.values():
@@ -2067,7 +2096,7 @@ class MovieContinuityDB:
                 key=lambda x: (-x["total"], -x["count"], x["model"]),
             )
             shots_list = sorted(
-                p_entry["shots"].values(),
+                p_entry["shots"],
                 key=lambda x: (-x["total"], x["mediaType"], x["genKey"]),
             )
             by_provider.append(
