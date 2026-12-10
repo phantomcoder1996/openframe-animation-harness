@@ -52,7 +52,11 @@ Every project uses `<project>/movie_memory.db` (SQLite) as the **sole Single Sou
 5. **Update DB, Actual Credits & Delete Executed Signals:** Register new takes/URIs/handles and **actual provider credits spent** (e.g., `flow_status` delta `credits_before - credits_after` or provider usage) in `movie_memory.db` via `cli.py db-link-media --credits <N> --model "<MODEL>" --provider-handle "<HANDLE>" --prompt "<EXACT_PROMPT_SENT>"` (use `--start-prompt` / `--end-prompt` for stills and `--conditioning-mode` for videos, so every take keeps the prompt that produced it) / `cli.py db-update`, and immediately **delete** each completed signal from `signals` via:
    `python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py db-signal-done --db <project_dir>/movie_memory.db --id <SIGNAL_ID>`
 6. **Resolve Locked Versions From `movie_memory.db` Before Assembly or Re-Sync:** Before any scene assembly, audio re-sync, or reference lookup, **always query `movie_memory.db`** (`video_shots` / `image_shots` / `assets` where `approval_status IN ('approved', 'locked')`, picking the highest `take_number`) to resolve the exact canonical file paths and handles—never guess or assume un-suffixed filenames (e.g., `SCENE_01_SHOT_01.mp4`) when a newer take (e.g., `__take2.mp4`) is locked in the DB.
-7. **Keep `SERIES_BIBLE.md` & Scripts in Sync:** Whenever post-lock edits change scene/shot durations, trims, dialogue, audio sync offsets, inter-scene transitions, or Remotion bridges/HUD overlays, immediately update `<project>/SERIES_BIBLE.md` (and affected `scripts/` / `prompts/` files) alongside `movie_memory.db` so the bible always matches the canonical cut.
+7. **Atomic Sync Across `scripts/`, `SERIES_BIBLE.md`, `voice_director` & `movie_memory.db`:** Whenever any agent updates beats, dialogue, durations, trims, audio sync offsets, inter-scene transitions, or Remotion bridges/HUD overlays, the Coordinator must guarantee all four stay in sync in the same milestone:
+   - Update `<project>/scripts/` and `<project>/prompts/` in place,
+   - Update `<project>/SERIES_BIBLE.md` (`production_supervisor`) so the bible matches the canonical cut,
+   - Route any dialogue or timing change through `voice_director` (`02_voice_director_tts_prompts.md`) before synthesis, and
+   - Record the change in `<project>/movie_memory.db` (`cli.py db-signal-add` for pending regens, `cli.py db-record-audio` for new `audio_shots` takes, `cli.py db-link-media` for new `image_shots`/`video_shots`/`assets` takes, `cli.py db-update` for metadata/status).
 
 ---
 
