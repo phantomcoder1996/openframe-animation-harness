@@ -1,12 +1,13 @@
 """
 Command Line Interface for Studio Toolkit & Movie Continuity RAG Database.
 Usage:
-  python3 .agents/tools/studio_toolkit/cli.py validate <project_or_scene_json>
-  python3 .agents/tools/studio_toolkit/cli.py export <project_or_scene_json> <output_dir>
-  python3 .agents/tools/studio_toolkit/cli.py db-ingest <project_or_scene_json> [--db ./movie_memory.db]
-  python3 .agents/tools/studio_toolkit/cli.py rag-search [--db ./movie_memory.db] [--query "..."] [--tags "@char_a,@char_b"] [--location "@loc_x"]
-  python3 .agents/tools/studio_toolkit/cli.py rag-context-pack [--db ./movie_memory.db] [--location "@loc_x"] [--characters "@char_a,@char_b"]
-  python3 .agents/tools/studio_toolkit/cli.py db-link-media [--db ./movie_memory.db] [--shot-id SHOT_ID] [--start-frame URI] [--end-frame URI] [--video URI]
+  python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py validate <project_or_scene_json>
+  python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py export <project_or_scene_json> <output_dir>
+  python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py db-ingest <project_or_scene_json> [--db ./movie_memory.db]
+  python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py rag-search [--db ./movie_memory.db] [--query "..."] [--tags "@char_a,@char_b"] [--location "@loc_x"]
+  python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py rag-context-pack [--db ./movie_memory.db] [--location "@loc_x"] [--characters "@char_a,@char_b"]
+  python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py db-link-media [--db ./movie_memory.db] [--shot-id SHOT_ID] [--start-frame URI] [--end-frame URI] [--video URI]
+  python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py db-record-audio [--db ./movie_memory.db] [--shot-id SHOT_ID] [--audio-path URI]
 """
 
 import argparse
@@ -63,7 +64,7 @@ def cmd_validate(args):
         )
         all_errors.extend(errs)
         print(
-            f"  [✓] Asset Registry checked. Found {len(flow_tags)} Google Flow tags: {', '.join(flow_tags)}"
+            f"  [✓] Asset Registry checked. Found {len(flow_tags)} asset tags: {', '.join(flow_tags)}"
         )
     else:
         all_errors.append("Missing 'asset_registry' block.")
@@ -208,9 +209,7 @@ def cmd_rag_context_pack(args):
     props = (
         [t.strip() for t in args.props.split(",") if t.strip()] if args.props else []
     )
-    res = db.build_context_pack(
-        location=args.location, characters=chars, props=props
-    )
+    res = db.build_context_pack(tags=chars + props, location=args.location)
     print(json.dumps(res, indent=2, ensure_ascii=False))
 
 
@@ -227,9 +226,15 @@ def cmd_db_link_media(args):
         omni_video_uri=args.omni_video,
         media_uri=args.media_uri,
         credits=args.credits,
+        provider=args.provider,
         model=args.model,
         provider_handle=args.provider_handle,
         metadata=meta,
+        prompt=args.prompt,
+        start_prompt=args.start_prompt,
+        end_prompt=args.end_prompt,
+        provider_prompt=args.provider_prompt,
+        conditioning_mode=args.conditioning_mode,
     )
     print(json.dumps(res, indent=2, ensure_ascii=False))
 
@@ -394,6 +399,8 @@ def cmd_db_record_audio(args):
         model=args.model,
         prompt=args.prompt or "",
         approval_status=args.status,
+        provider_handle=args.provider_handle or "",
+        credits=args.credits,
     )
     print(json.dumps({"recorded": True, "audio_shot": row}, indent=2, ensure_ascii=False))
 
@@ -485,9 +492,15 @@ def main():
     link_p.add_argument("--omni-video", default=None, help="Path/URI to rendered Gemini Omni video clip")
     link_p.add_argument("--media-uri", default=None, help="Path/URI to rendered asset sheet or voice file")
     link_p.add_argument("--credits", type=int, default=0, help="Actual provider credits deducted for this take")
+    link_p.add_argument("--provider", default=None, help="Provider name (e.g. google_flow, elevenlabs, fish_audio)")
     link_p.add_argument("--model", default=None, help="Model name used for this take")
     link_p.add_argument("--provider-handle", default=None, help="Provider asset/gallery handle")
     link_p.add_argument("--metadata-json", default=None, help="Optional JSON metadata (e.g. chars, duration_sec)")
+    link_p.add_argument("--prompt", default=None, help="Exact prompt sent for this take (video prompt when --video is given, else the frame prompt)")
+    link_p.add_argument("--start-prompt", default=None, help="Exact prompt used for the Frame 0 take (overrides --prompt)")
+    link_p.add_argument("--end-prompt", default=None, help="Exact prompt used for the Frame N take (overrides --prompt)")
+    link_p.add_argument("--provider-prompt", default=None, help="Provider-formatted video prompt, if different from --prompt")
+    link_p.add_argument("--conditioning-mode", default=None, help="How the video take was conditioned (a conditioning_modes value from model_registry.json, e.g. start_end_frames, reference_images)")
 
     # 7. db-export-json (human-only export)
     exj_p = subparsers.add_parser(
@@ -553,6 +566,8 @@ def main():
     dra_p.add_argument("--provider", default="human_mic", help="Provider name")
     dra_p.add_argument("--model", default="human_mic", help="Model or mic source")
     dra_p.add_argument("--prompt", default="", help="Script/prompt text")
+    dra_p.add_argument("--provider-handle", default="", help="Provider voice/generation handle (e.g. voice_id)")
+    dra_p.add_argument("--credits", type=int, default=0, help="Actual provider credits deducted for this take")
     dra_p.add_argument("--status", default="locked", choices=["approved", "locked", "pending", "rejected"], help="Initial status")
 
     args = parser.parse_args()

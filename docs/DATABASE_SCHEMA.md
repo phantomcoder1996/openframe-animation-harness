@@ -102,6 +102,7 @@ erDiagram
         TEXT prompt
         TEXT provider_prompt
         TEXT audio_path
+        INTEGER has_audio
         TEXT provider_handle
         INTEGER credits
         TEXT approval_status
@@ -124,7 +125,6 @@ erDiagram
     assets {
         TEXT asset_id PK
         TEXT asset_tag
-        TEXT flow_tag
         TEXT category
         TEXT name
         TEXT appearance_state

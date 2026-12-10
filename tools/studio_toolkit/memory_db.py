@@ -238,6 +238,7 @@ class MovieContinuityDB:
                 prompt TEXT DEFAULT '',
                 provider_prompt TEXT DEFAULT '',
                 audio_path TEXT DEFAULT '',
+                has_audio INTEGER NOT NULL DEFAULT 0,
                 provider_handle TEXT DEFAULT '',
                 credits INTEGER DEFAULT 0,
                 approval_status TEXT DEFAULT 'pending',
@@ -301,6 +302,12 @@ class MovieContinuityDB:
         if "flow_tag" in asset_cols:
             conn.execute(
                 "UPDATE assets SET asset_tag = flow_tag WHERE COALESCE(asset_tag, '') = '' AND COALESCE(flow_tag, '') != ''"
+            )
+        audio_cols = self._table_columns(conn, "audio_shots")
+        if "has_audio" not in audio_cols:
+            conn.execute("ALTER TABLE audio_shots ADD COLUMN has_audio INTEGER NOT NULL DEFAULT 0")
+            conn.execute(
+                "UPDATE audio_shots SET has_audio = CASE WHEN TRIM(COALESCE(audio_path, '')) != '' THEN 1 ELSE 0 END"
             )
 
     def _migrate_legacy_schema(self, conn: sqlite3.Connection) -> None:
@@ -759,16 +766,17 @@ class MovieContinuityDB:
                 ),
             )
             return int(existing["id"])
+        has_audio = 1 if (audio_path or "").strip() else 0
         cur = conn.execute(
             """
             INSERT INTO audio_shots (
                 shot_id, stem_type, language, take_number, provider, model, prompt, provider_prompt,
-                audio_path, provider_handle, credits, approval_status, review_note, metadata_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                audio_path, has_audio, provider_handle, credits, approval_status, review_note, metadata_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 shot_id, stem_type, language, take_number, prov, model, prompt, provider_prompt,
-                audio_path, provider_handle, credits, approval_status or "pending", review_note, meta_json, now,
+                audio_path, has_audio, provider_handle, credits, approval_status or "pending", review_note, meta_json, now,
             ),
         )
         return int(cur.lastrowid)
@@ -1033,11 +1041,22 @@ class MovieContinuityDB:
         omni_video_uri: Optional[str] = None,
         media_uri: Optional[str] = None,
         credits: int = 0,
+        provider: Optional[str] = None,
         model: Optional[str] = None,
         provider_handle: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
+        prompt: Optional[str] = None,
+        start_prompt: Optional[str] = None,
+        end_prompt: Optional[str] = None,
+        provider_prompt: Optional[str] = None,
+        conditioning_mode: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Links generated image, video, or asset file paths in the normalized DB."""
+        """Links generated image, video, or asset file paths in the normalized DB.
+
+        Each take stores the exact prompt that produced it. `prompt` is the video
+        prompt when a video is linked; otherwise it is used for the frame(s).
+        `start_prompt` / `end_prompt` override it per frame.
+        """
         now = datetime.now(timezone.utc).isoformat()
         result: Dict[str, Any] = {"updated": False}
 
@@ -1048,6 +1067,8 @@ class MovieContinuityDB:
                     raise ValueError(f"Shot '{shot_id}' not found in Continuity RAG DB.")
                 first_id = None
                 last_id = None
+                chosen_video = video_uri or veo_video_uri or omni_video_uri
+                frame_fallback_prompt = (prompt or "") if chosen_video is None else ""
                 if start_frame_uri is not None:
                     start_take = self._resolve_take_for_new_media(
                         conn, "image_shots", "shot_id = ? AND frame_role = ?", (shot_id, "frame_0"),
@@ -1058,7 +1079,9 @@ class MovieContinuityDB:
                         shot_id=shot_id,
                         frame_role="frame_0",
                         take_number=start_take,
+                        provider=provider or "",
                         model=model or "",
+                        prompt=start_prompt or frame_fallback_prompt,
                         image_path=start_frame_uri,
                         provider_handle=provider_handle or "",
                         credits=credits if (end_frame_uri is None and chosen_video is None) else 0,
@@ -1075,14 +1098,15 @@ class MovieContinuityDB:
                         shot_id=shot_id,
                         frame_role="frame_N",
                         take_number=end_take,
+                        provider=provider or "",
                         model=model or "",
+                        prompt=end_prompt or frame_fallback_prompt,
                         image_path=end_frame_uri,
                         provider_handle=provider_handle or "",
                         credits=credits if chosen_video is None else 0,
                         approval_status="approved",
                         metadata=metadata,
                     )
-                chosen_video = video_uri or veo_video_uri or omni_video_uri
                 if chosen_video is not None:
                     model_guess = model or ("veo_3_1" if veo_video_uri else ("omni_1_2" if omni_video_uri else ""))
                     video_take = self._resolve_take_for_new_media(
@@ -1093,7 +1117,11 @@ class MovieContinuityDB:
                         conn,
                         shot_id=shot_id,
                         take_number=video_take,
+                        provider=provider or "",
                         model=model_guess,
+                        conditioning_mode=conditioning_mode or "",
+                        prompt=prompt or "",
+                        provider_prompt=provider_prompt or "",
                         video_path=chosen_video,
                         provider_handle=provider_handle or "",
                         credits=credits,
@@ -1114,16 +1142,32 @@ class MovieContinuityDB:
                 if not row:
                     raise ValueError(f"Asset '{asset_id}' not found in Continuity RAG DB.")
                 new_media = media_uri if media_uri is not None else row["media_uri"]
+                new_provider = _infer_provider(model or "", provider or "") or row["provider"]
+                new_handle = provider_handle if provider_handle is not None else row["provider_handle"]
+                new_prompt = prompt if prompt is not None else row["locking_prompt"]
+                new_status = "approved" if (new_media or new_handle) else row["approval_status"]
                 conn.execute(
-                    "UPDATE assets SET media_uri = ?, updated_at = ? WHERE asset_id = ?",
-                    (new_media, now, row["asset_id"]),
+                    """
+                    UPDATE assets SET
+                      media_uri = ?,
+                      provider = ?,
+                      provider_handle = ?,
+                      locking_prompt = ?,
+                      approval_status = ?,
+                      updated_at = ?
+                    WHERE asset_id = ?
+                    """,
+                    (new_media, new_provider, new_handle, new_prompt, new_status, now, row["asset_id"]),
                 )
                 result = {
                     "updated": True,
                     "type": "asset",
                     "asset_id": row["asset_id"],
-                    "asset_tag": row["asset_tag"],
+                    "asset_tag": row["asset_tag"] or row["flow_tag"],
+                    "provider": new_provider,
+                    "provider_handle": new_handle,
                     "media_uri": new_media,
+                    "approval_status": new_status,
                 }
         return result
 
@@ -1419,6 +1463,11 @@ class MovieContinuityDB:
                 return dict(conn.execute("SELECT * FROM scenes WHERE scene_id = ?", (record_id,)).fetchone())
 
             if record_type == "shot":
+                if re.search(r"(_frame_[0Nn]|__take\d+)", record_id):
+                    raise ValueError(
+                        f"Invalid shot_id '{record_id}': looks like a keyframe/take filename. "
+                        "Use the base shot_id (e.g. SCENE_01_SHOT_02) or --type image_shot / video_shot."
+                    )
                 row = conn.execute("SELECT * FROM shots WHERE shot_id = ?", (record_id,)).fetchone()
                 if not row:
                     scene_id = "_".join(record_id.split("_")[:2]) if "_" in record_id else "SCENE_01"
@@ -1505,18 +1554,19 @@ class MovieContinuityDB:
                     raise ValueError(f"audio_shots row id={record_id} not found.")
                 if approval_status == "locked":
                     conn.execute(
-                        "UPDATE audio_shots SET approval_status = 'approved' WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = COALESCE(?, '') AND id != ? AND approval_status = 'locked'",
-                        (row["shot_id"], row["stem_type"], row["language"], row_id),
+                        "UPDATE audio_shots SET approval_status = 'approved' WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = COALESCE(?, '') AND COALESCE(provider_handle, '') = COALESCE(?, '') AND id != ? AND approval_status = 'locked'",
+                        (row["shot_id"], row["stem_type"], row["language"], row["provider_handle"], row_id),
                     )
                 conn.execute(
                     """
                     UPDATE audio_shots SET
                       approval_status = COALESCE(?, approval_status),
                       review_note = COALESCE(?, review_note),
-                      audio_path = COALESCE(?, audio_path)
+                      audio_path = COALESCE(?, audio_path),
+                      has_audio = CASE WHEN TRIM(COALESCE(?, audio_path, '')) != '' THEN 1 ELSE 0 END
                     WHERE id = ?
                     """,
-                    (approval_status, review_note, media_uri, row_id),
+                    (approval_status, review_note, media_uri, media_uri, row_id),
                 )
                 return dict(conn.execute("SELECT * FROM audio_shots WHERE id = ?", (row_id,)).fetchone())
 
@@ -1696,10 +1746,40 @@ class MovieContinuityDB:
         return signals
 
     def delete_signal(self, signal_id: int) -> Dict[str, Any]:
-        """Delete an executed signal from the signals queue."""
+        """Delete an executed signal, first saving its instruction as the target's review_note.
+
+        This keeps the human "why" next to the take it was about, so rejected takes
+        stay useful for later prompt/failure analysis.
+        """
+        note_saved = False
         with self._connect() as conn:
+            sig = conn.execute("SELECT * FROM signals WHERE id = ?", (int(signal_id),)).fetchone()
+            if sig and (sig["instruction"] or "").strip():
+                note = f"[{sig['signal_type']}] {sig['instruction'].strip()}"
+                target = {
+                    "image_shot": ("image_shots", "id"),
+                    "video_shot": ("video_shots", "id"),
+                    "audio_shot": ("audio_shots", "id"),
+                    "shot": ("shots", "shot_id"),
+                    "asset": ("assets", "asset_id"),
+                }.get(sig["target_table"])
+                if target:
+                    table, key = target
+                    key_val = int(sig["target_id"]) if key == "id" else sig["target_id"]
+                    cur = conn.execute(
+                        f"""
+                        UPDATE {table} SET review_note = CASE
+                            WHEN COALESCE(review_note, '') = '' THEN ?
+                            WHEN instr(review_note, ?) > 0 THEN review_note
+                            ELSE review_note || char(10) || ?
+                        END
+                        WHERE {key} = ?
+                        """,
+                        (note, note, note, key_val),
+                    )
+                    note_saved = cur.rowcount > 0
             conn.execute("DELETE FROM signals WHERE id = ?", (int(signal_id),))
-        return {"deleted": True, "id": int(signal_id)}
+        return {"deleted": True, "id": int(signal_id), "review_note_saved": note_saved}
 
     def add_audio_take(
         self,
@@ -1711,6 +1791,8 @@ class MovieContinuityDB:
         model: str = "human_mic",
         prompt: str = "",
         approval_status: str = "locked",
+        provider_handle: str = "",
+        credits: int = 0,
     ) -> Dict[str, Any]:
         """Insert a new audio take (e.g. human mic recording) and enforce single-lock per (shot_id, stem_type, language)."""
         now = datetime.now(timezone.utc).isoformat()
@@ -1738,14 +1820,15 @@ class MovieContinuityDB:
                     "UPDATE audio_shots SET approval_status = 'approved' WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = ? AND approval_status = 'locked'",
                     (shot_id, stem_norm, lang_norm),
                 )
+            has_audio = 1 if (audio_path or "").strip() else 0
             cur = conn.execute(
                 """
                 INSERT INTO audio_shots (
                     shot_id, stem_type, language, take_number, provider, model, prompt,
-                    audio_path, approval_status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    audio_path, has_audio, provider_handle, credits, approval_status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (shot_id, stem_norm, lang_norm, next_take, provider, model, prompt, audio_path, approval_status, now),
+                (shot_id, stem_norm, lang_norm, next_take, provider, model, prompt, audio_path, has_audio, provider_handle, credits, approval_status, now),
             )
             row = dict(conn.execute("SELECT * FROM audio_shots WHERE id = ?", (cur.lastrowid,)).fetchone())
         return row

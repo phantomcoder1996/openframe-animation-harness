@@ -107,12 +107,21 @@ python3 tools/studio_toolkit/cli.py db-signals --db /path/to/my-movie/movie_memo
 # 3. Pull a continuity context pack for an upcoming scene
 python3 tools/studio_toolkit/cli.py rag-context-pack --db /path/to/my-movie/movie_memory.db --location "@loc_desk" --characters "@char_lead"
 
-# 4. Link a QA-verified still, video, or audio take with actual credit spend
-python3 tools/studio_toolkit/cli.py db-link-media --db /path/to/my-movie/movie_memory.db --shot-id SCENE_01_SHOT_01 --start-frame assets/keyframes/SCENE_01_SHOT_01_frame_0.jpeg --credits 0 --model "nano-banana-2.1"
+# 4. Link a QA-verified still, video, or asset take with actual provider metadata & credit spend
+python3 tools/studio_toolkit/cli.py db-link-media --db /path/to/my-movie/movie_memory.db --shot-id SCENE_01_SHOT_01 --start-frame assets/keyframes/SCENE_01_SHOT_01_frame_0.jpeg --start-prompt "<exact prompt sent>" --provider google_flow --model "nano-banana-2.1" --provider-handle "asset:SCENE_01_SHOT_01_frame_0" --credits 0
 
-# 5. Validate scene manifests before final export
+# 5. Register an audio stem take (DX, SFX, MX, AMB)
+python3 tools/studio_toolkit/cli.py db-record-audio --db /path/to/my-movie/movie_memory.db --shot-id SCENE_01_SHOT_01 --audio-path assets/audio/SCENE_01_SHOT_01_dx.wav --stem-type DX --language en --provider elevenlabs --model eleven_v3 --provider-handle "<voice_id>" --prompt "<exact prompt sent>" --status approved
+
+# 6. Validate scene manifests before final export
 python3 tools/studio_toolkit/cli.py validate /path/to/my-movie/scenes/scene_01.json
 ```
+
+### Continuity & Database Consistency Guarantees
+- **Provider-Agnostic Identifiers:** Use `asset_tag` (`@char_*`, `@loc_*`, `@prop_*`, `@voice_*`) as the canonical cross-scene tag and `provider` + `provider_handle` for provider-specific handles (avoid provider-locked `flow_handle` / `flow_tag` naming).
+- **Right Command per Modality:** Use `db-link-media` for `image_shots`, `video_shots`, and `assets` (updating `media_uri`, `provider`, `provider_handle`, `locking_prompt`, and `approval_status`), and use `db-record-audio` for `audio_shots` (`DX`, `SFX`, `MX`, `AMB`).
+- **Always Populate Entity Tags & Exact Prompts:** Keep `character_tags_json`, `prop_tags_json`, and `@`-prefixed `location_tag` populated on every shot via `db-ingest` so `rag-search` and `rag-context-pack` can retrieve shots by entity tag, and always pass the exact prompt, `--provider`, `--model`, `--provider-handle`, and `--credits` that produced each take.
+- **Never Pass Frame Filenames as `shot_id`:** `db-update --type shot` and `db-link-media --shot-id` must target base shot IDs (e.g. `SCENE_01_SHOT_02`), never keyframe/take stems (`SCENE_01_SHOT_02_frame_0__take1`).
 
 ---
 

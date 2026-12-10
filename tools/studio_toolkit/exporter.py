@@ -89,13 +89,13 @@ def export_production_package(
         items = registry.get(category, [])
         for item in items:
             aid = item.get("asset_id", "asset")
-            flow_tag = item.get("flow_tag", "")
+            asset_tag = item.get("asset_tag") or item.get("flow_tag", "")
             prompt = item.get("locking_prompt") or item.get("voice_prompt", "")
             notes = item.get("description", "")
             media_uri = item.get("media_uri") or item.get("uri", "")
 
             if category == "voices":
-                content = f"CHARACTER VOICE ID: {aid}\nGOOGLE FLOW AUDIO TAG: {flow_tag}\n"
+                content = f"CHARACTER VOICE ID: {aid}\nASSET AUDIO TAG: {asset_tag}\n"
                 if media_uri:
                     content += f"LINKED AUDIO FILE URI: {media_uri}\n"
                 content += f"\nVOCAL BLUEPRINT & DESCRIPTION:\n{notes}\n\n"
@@ -122,7 +122,7 @@ def export_production_package(
                     content, encoding="utf-8"
                 )
             else:
-                content = f"ASSET ID: {aid}\nGOOGLE FLOW TAG: {flow_tag}\n"
+                content = f"ASSET ID: {aid}\nASSET TAG: {asset_tag}\n"
                 if media_uri:
                     content += f"LINKED REFERENCE IMAGE URI: {media_uri}\n"
                 content += f"\nDESCRIPTION:\n{notes}\n\n"

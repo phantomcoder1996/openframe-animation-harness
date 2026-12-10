@@ -193,17 +193,17 @@ def validate_asset_registry(
         items = reg.get(category, [])
         for item in items:
             item_id = item.get("asset_id")
-            flow_tag = item.get("flow_tag")
+            asset_tag = item.get("asset_tag") or item.get("flow_tag")
             if not item_id:
                 errors.append(f"[{category}] Asset missing 'asset_id'.")
-            if not flow_tag:
-                errors.append(f"[{category}] Asset '{item_id}' missing 'flow_tag' (@handle).")
-            elif not flow_tag.startswith("@"):
+            if not asset_tag:
+                errors.append(f"[{category}] Asset '{item_id}' missing 'asset_tag' (@handle).")
+            elif not asset_tag.startswith("@"):
                 errors.append(
-                    f"[{category}] Asset '{item_id}' flow_tag '{flow_tag}' must start with '@'."
+                    f"[{category}] Asset '{item_id}' asset_tag '{asset_tag}' must start with '@'."
                 )
             else:
-                flow_tags.append(flow_tag)
+                flow_tags.append(asset_tag)
 
             prompt = item.get("locking_prompt") or item.get("voice_prompt")
             if not prompt:

@@ -57,7 +57,7 @@ Consistent naming lets the Coordinator and `model_registry.json` auto-discover a
 1. Create `skills/exec-<provider>/SKILL.md` with YAML frontmatter `name: exec-<provider>`.
 2. Document:
    - Required MCP server or REST/CLI endpoint and environment variables (add any new env vars to `.env.example`).
-   - Pre-flight `cli.py db-signals` check, verbatim prompt dispatch, post-generation `cli.py db-link-media` registration, and `cli.py db-signal-done`.
+   - Pre-flight `cli.py db-signals` check, verbatim prompt dispatch, post-generation `cli.py db-link-media` (for image/video/asset) or `cli.py db-record-audio` (for `DX`/`SFX`/`MX`/`AMB` audio) registration with `--provider`, `--model`, `--provider-handle`, `--credits`, and exact `--prompt`, plus `cli.py db-signal-done`.
 3. Register models using `"execution_skill": "exec-<provider>"` in `model_registry.json`.
 
 ### D. Add or Extend an Agent
@@ -71,9 +71,11 @@ Consistent naming lets the Coordinator and `model_registry.json` auto-discover a
 
 1. **The Iron Law (Zero Ad-Hoc Prompts):** The Coordinator never invents or rewrites prompts inline. Always route prompt creation/fixes to the owning agent and execute the verbatim saved prompt.
 2. **`movie_memory.db` as Single Source of Truth:** All asset locks, takes, credits, and regeneration signals live in `<project>/movie_memory.db`. Never reintroduce `STUDIO_TRUTH.json`.
-3. **Keep the Plugin Project-Agnostic:** Never hardcode character names, project folder names, or single-language assumptions into agents, skills, or `tools/studio_toolkit/`.
-4. **Git & Secret Hygiene:** Never commit `.env`, `*.env`, `movie_memory.db`, `.DS_Store`, `__pycache__/`, or binary media (`*.mp4`, `*.wav`, `*.jpeg`, `*.png`) from test projects.
-5. **Conventional Commits:** Use scoped Conventional Commits (e.g., `feat(skills): add exec-runway provider`, `fix(toolkit): handle empty shot refs`).
+3. **Provider-Agnostic Schema & Handles:** Always use `asset_tag` (`@char_*`, `@loc_*`, `@prop_*`, `@voice_*`) and `provider` + `provider_handle` in manifests, skills, and DB calls—never tie core schemas or CLI contracts to a single provider (`flow_handle` / `flow_tag`).
+4. **Modality-Accurate DB Registration:** Use `db-link-media` for `image_shots`, `video_shots`, and `assets`, and `db-record-audio` for `audio_shots`. Always pass the exact prompt, `--provider`, `--model`, `--provider-handle`, and `--credits` that produced the take, and never pass keyframe/take filenames as `--shot-id`.
+5. **Keep the Plugin Project-Agnostic:** Never hardcode character names, project folder names, or single-language assumptions into agents, skills, or `tools/studio_toolkit/`.
+6. **Git & Secret Hygiene:** Never commit `.env`, `*.env`, `movie_memory.db`, `.DS_Store`, `__pycache__/`, or binary media (`*.mp4`, `*.wav`, `*.jpeg`, `*.png`) from test projects.
+7. **Conventional Commits:** Use scoped Conventional Commits (e.g., `feat(skills): add exec-runway provider`, `fix(toolkit): handle empty shot refs`).
 
 ---
 
