@@ -1991,10 +1991,9 @@ class MovieContinuityDB:
 
         aud_groups: Dict[str, List[Dict[str, Any]]] = {}
         for a in audio_shots:
-            # Only credit-billed providers (e.g. google_flow) count toward Flow credit stages;
-            # human_mic/local/kokoro are free (0) and elevenlabs bills in characters, not Flow credits.
+            # Free local/human_mic takes always have 0 credits; paid APIs (google_flow, elevenlabs, fish_audio) keep their recorded credits.
             prov = str(a.get("provider") or "").lower()
-            if prov != "google_flow":
+            if prov in ("human_mic", "local", "kokoro"):
                 a = {**a, "credits": 0}
             aud_groups.setdefault(f"audio:{a['shot_id']}", []).append(a)
         for gk, rows in aud_groups.items():
