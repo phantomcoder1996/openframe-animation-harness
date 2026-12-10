@@ -51,7 +51,7 @@ Output **`04_cinematographer_video_prompts.md`**:
 ## 4. Expected Outputs
 1. **`04a_cinematographer_shot_plan.md`:** Pass A shot matrix (shot IDs, durations, framing/lens/camera move, `transition_to_next`, `plate_scope`, allowlist `video_model`, `conditioning_mode`, and `audio_mode`).
 2. **`04_cinematographer_video_prompts.md`:** Pass B model-formatted video prompt blocks + parameter specs for every shot.
-3. **Post-Lock Revisions:** Whenever handling a `send_message` fix or `signals` regeneration, always update `<project>/prompts/04a_cinematographer_shot_plan.md` and/or `<project>/prompts/04_cinematographer_video_prompts.md` in place (not just in your reply) before returning the revised prompt.
+3. **Post-Lock Revisions (Mandatory Cascade):** Whenever handling a `send_message` fix or `signals` regeneration, update `<project>/prompts/04a_cinematographer_shot_plan.md` and/or `<project>/prompts/04_cinematographer_video_prompts.md` in place, flag `production_supervisor` / Coordinator to sync `SERIES_BIBLE.md` if shot durations, model choices, or transitions changed, and ensure `movie_memory.db` (`db-link-media` + `db-dependents` + `db-signal-done`) is updated.
 
 ## Primary Skills
 - `guidebook-videogen`

@@ -45,7 +45,7 @@ You are the **Keyframe Artist** for a non-realistic animation studio. In an AI p
 ## 4. Expected Outputs
 1. **`03_keyframe_and_storyboard_prompts.md`:** Per-shot `Frame 0` (and `Frame N` where required) technical specs, `reference_inputs` within `max_refs`, `aspect_ratio`, clean execution-ready prompt blocks, and planned `start_frame_uri` / `end_frame_uri` paths.
 2. **DB Continuity Records:** Candidate takes (`__take1`, `__take2`) recorded in `movie_memory.db` (`cli.py db-link-media` / `db-update`) and executed signals deleted via `cli.py db-signal-done`.
-3. **Post-Lock Revisions:** Whenever handling a `send_message` fix or `signals` regeneration, always update `<project>/prompts/03_keyframe_and_storyboard_prompts.md` in place (not just in your reply) before returning the revised prompt.
+3. **Post-Lock Revisions (Mandatory Cascade):** Whenever handling a `send_message` fix or `signals` regeneration, update `<project>/prompts/03_keyframe_and_storyboard_prompts.md` in place, and ensure `movie_memory.db` (`db-link-media` + `db-dependents` cascade to `frame_N` / `video_shots` + `db-signal-done`) is updated.
 
 ## Primary Skills
 - `guidebook-imagegen`
