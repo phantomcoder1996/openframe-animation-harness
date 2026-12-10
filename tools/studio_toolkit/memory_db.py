@@ -1632,11 +1632,26 @@ class MovieContinuityDB:
 
     def find_dependents(self, target_table: str, target_id: str) -> List[Dict[str, Any]]:
         """
-        Discover all downstream dependents in topological regeneration order
+        Discover downstream active dependents in topological regeneration order
         (image_shots -> video_shots -> chained shots) by querying foreign keys and tags.
+        Returns only the single active/latest non-rejected take per dependent slot (never historical/rejected takes).
         """
         deps: List[Dict[str, Any]] = []
         seen = set()
+
+        def _pick_active_takes(rows: List[sqlite3.Row], key_fn) -> List[sqlite3.Row]:
+            grouped: Dict[Any, List[sqlite3.Row]] = {}
+            for r in rows:
+                if (r["approval_status"] or "").lower() == "rejected":
+                    continue
+                grouped.setdefault(key_fn(r), []).append(r)
+            picked: List[sqlite3.Row] = []
+            for grp in grouped.values():
+                grp_sorted = sorted(grp, key=lambda x: (int(x["take_number"] or 1), int(x["id"])))
+                locked = next((x for x in reversed(grp_sorted) if x["approval_status"] == "locked"), None)
+                approved = next((x for x in reversed(grp_sorted) if x["approval_status"] == "approved"), None)
+                picked.append(locked or approved or grp_sorted[-1])
+            return picked
 
         def _add(
             table: str,
@@ -1646,6 +1661,7 @@ class MovieContinuityDB:
             approval_status: str = "pending",
             label: str = "",
         ) -> None:
+            resolved_label = label or shot_id or f"{table} #{row_id}"
             key = (table, str(row_id))
             if key in seen:
                 return
@@ -1655,7 +1671,7 @@ class MovieContinuityDB:
                     "table": table,
                     "id": str(row_id),
                     "shot_id": shot_id,
-                    "label": label or shot_id or f"{table} #{row_id}",
+                    "label": resolved_label,
                     "reason": reason,
                     "approval_status": approval_status or "pending",
                 }
@@ -1669,13 +1685,14 @@ class MovieContinuityDB:
                     return []
                 sid = img["shot_id"]
                 if img["frame_role"] == "frame_0":
-                    for fn in conn.execute(
+                    fn_rows = conn.execute(
                         "SELECT id, shot_id, frame_role, take_number, image_path, approval_status FROM image_shots WHERE shot_id = ? AND frame_role = 'frame_N'",
                         (sid,),
-                    ).fetchall():
+                    ).fetchall()
+                    for fn in _pick_active_takes(fn_rows, lambda r: (r["shot_id"], r["frame_role"])):
                         lbl = Path(fn["image_path"]).stem if fn["image_path"] else f"{fn['shot_id']} {fn['frame_role']} take {fn['take_number']}"
                         _add("image_shot", fn["id"], fn["shot_id"], f"frame_N Delta-Edit anchored on frame_0 #{target_id}", fn["approval_status"], lbl)
-                for vs in conn.execute(
+                vs_rows = conn.execute(
                     """
                     SELECT DISTINCT v.id, v.shot_id, v.take_number, v.video_path, v.approval_status
                     FROM video_shots v
@@ -1683,7 +1700,8 @@ class MovieContinuityDB:
                     WHERE v.first_image_shot_id = ? OR v.last_image_shot_id = ? OR r.image_shot_id = ?
                     """,
                     (int(target_id), int(target_id), int(target_id)),
-                ).fetchall():
+                ).fetchall()
+                for vs in _pick_active_takes(vs_rows, lambda r: r["shot_id"]):
                     lbl = Path(vs["video_path"]).stem if vs["video_path"] else f"{vs['shot_id']} video take {vs['take_number']}"
                     _add("video_shot", vs["id"], vs["shot_id"], f"video_shot conditioned on image_shot #{target_id}", vs["approval_status"], lbl)
                 for ch in conn.execute(
@@ -1701,7 +1719,7 @@ class MovieContinuityDB:
                     return []
                 aid = arow["asset_id"]
                 atag = arow["asset_tag"] or ""
-                for vs in conn.execute(
+                vs_ref_rows = conn.execute(
                     """
                     SELECT DISTINCT v.id, v.shot_id, v.take_number, v.video_path, v.approval_status
                     FROM video_shots v
@@ -1709,28 +1727,36 @@ class MovieContinuityDB:
                     WHERE r.asset_id = ?
                     """,
                     (aid,),
-                ).fetchall():
+                ).fetchall()
+                for vs in _pick_active_takes(vs_ref_rows, lambda r: r["shot_id"]):
                     lbl = Path(vs["video_path"]).stem if vs["video_path"] else f"{vs['shot_id']} video take {vs['take_number']}"
                     _add("video_shot", vs["id"], vs["shot_id"], f"video_shot references asset {aid}", vs["approval_status"], lbl)
                 if atag:
+                    all_im: List[sqlite3.Row] = []
+                    all_vs: List[sqlite3.Row] = []
                     for sh in conn.execute("SELECT shot_id, location_tag, character_tags_json, prop_tags_json, approval_status FROM shots").fetchall():
                         tags_str = f"{sh['location_tag']} {sh['character_tags_json']} {sh['prop_tags_json']}".lower()
                         if atag.lower() in tags_str:
-                            for im in conn.execute("SELECT id, shot_id, frame_role, take_number, image_path, approval_status FROM image_shots WHERE shot_id = ?", (sh["shot_id"],)).fetchall():
-                                lbl = Path(im["image_path"]).stem if im["image_path"] else f"{im['shot_id']} {im['frame_role']} take {im['take_number']}"
-                                _add("image_shot", im["id"], im["shot_id"], f"shot uses asset {atag}", im["approval_status"], lbl)
-                            for vs in conn.execute("SELECT id, shot_id, take_number, video_path, approval_status FROM video_shots WHERE shot_id = ?", (sh["shot_id"],)).fetchall():
-                                lbl = Path(vs["video_path"]).stem if vs["video_path"] else f"{vs['shot_id']} video take {vs['take_number']}"
-                                _add("video_shot", vs["id"], vs["shot_id"], f"shot uses asset {atag}", vs["approval_status"], lbl)
+                            all_im.extend(conn.execute("SELECT id, shot_id, frame_role, take_number, image_path, approval_status FROM image_shots WHERE shot_id = ?", (sh["shot_id"],)).fetchall())
+                            all_vs.extend(conn.execute("SELECT id, shot_id, take_number, video_path, approval_status FROM video_shots WHERE shot_id = ?", (sh["shot_id"],)).fetchall())
+                    for im in _pick_active_takes(all_im, lambda r: (r["shot_id"], r["frame_role"])):
+                        lbl = Path(im["image_path"]).stem if im["image_path"] else f"{im['shot_id']} {im['frame_role']} take {im['take_number']}"
+                        _add("image_shot", im["id"], im["shot_id"], f"shot uses asset {atag}", im["approval_status"], lbl)
+                    for vs in _pick_active_takes(all_vs, lambda r: r["shot_id"]):
+                        lbl = Path(vs["video_path"]).stem if vs["video_path"] else f"{vs['shot_id']} video take {vs['take_number']}"
+                        _add("video_shot", vs["id"], vs["shot_id"], f"shot uses asset {atag}", vs["approval_status"], lbl)
 
             elif t == "shot":
-                for im in conn.execute("SELECT id, shot_id, frame_role, take_number, image_path, approval_status FROM image_shots WHERE shot_id = ?", (target_id,)).fetchall():
+                im_rows = conn.execute("SELECT id, shot_id, frame_role, take_number, image_path, approval_status FROM image_shots WHERE shot_id = ?", (target_id,)).fetchall()
+                for im in _pick_active_takes(im_rows, lambda r: (r["shot_id"], r["frame_role"])):
                     lbl = Path(im["image_path"]).stem if im["image_path"] else f"{im['shot_id']} {im['frame_role']} take {im['take_number']}"
                     _add("image_shot", im["id"], im["shot_id"], f"child image of {target_id}", im["approval_status"], lbl)
-                for vs in conn.execute("SELECT id, shot_id, take_number, video_path, approval_status FROM video_shots WHERE shot_id = ?", (target_id,)).fetchall():
+                vs_rows = conn.execute("SELECT id, shot_id, take_number, video_path, approval_status FROM video_shots WHERE shot_id = ?", (target_id,)).fetchall()
+                for vs in _pick_active_takes(vs_rows, lambda r: r["shot_id"]):
                     lbl = Path(vs["video_path"]).stem if vs["video_path"] else f"{vs['shot_id']} video take {vs['take_number']}"
                     _add("video_shot", vs["id"], vs["shot_id"], f"child video of {target_id}", vs["approval_status"], lbl)
-                for au in conn.execute("SELECT id, shot_id, stem_type, take_number, audio_path, approval_status FROM audio_shots WHERE shot_id = ?", (target_id,)).fetchall():
+                au_rows = conn.execute("SELECT id, shot_id, stem_type, language, take_number, audio_path, approval_status FROM audio_shots WHERE shot_id = ?", (target_id,)).fetchall()
+                for au in _pick_active_takes(au_rows, lambda r: (r["shot_id"], r["stem_type"], r["language"])):
                     lbl = Path(au["audio_path"]).stem if au["audio_path"] else f"{au['shot_id']} {au['stem_type']} take {au['take_number']}"
                     _add("audio_shot", au["id"], au["shot_id"], f"child audio of {target_id}", au["approval_status"], lbl)
                 for ch in conn.execute("SELECT shot_id, approval_status FROM shots WHERE chained_from_shot_id = ?", (target_id,)).fetchall():
