@@ -1961,6 +1961,7 @@ class MovieContinuityDB:
             wasted = max(0, total_gen - active_credits) if len(rows) > 1 else 0
             regens = max(0, len(rows) - 1)
             model = str(active.get("model") or "").strip()
+            provider = _infer_provider(model, str(active.get("provider") or "").strip()) or "google_flow"
 
             generations[gen_key] = total_gen
             stages[stage_key] += total_gen
@@ -1971,6 +1972,7 @@ class MovieContinuityDB:
                 "regens": regens,
                 "totalCredits": total_gen,
                 "wastedCredits": wasted,
+                "provider": provider,
             }
             if model:
                 entry["model"] = model
@@ -1999,6 +2001,63 @@ class MovieContinuityDB:
         for gk, rows in aud_groups.items():
             _summarize_group(gk, "stage5Audio", rows)
 
+        # Build exact per-provider & per-model breakdown directly from take rows
+        provider_acc: Dict[str, Dict[str, Any]] = {}
+
+        def _add_take_rows(media_type: str, rows: List[Dict[str, Any]]) -> None:
+            for r in rows:
+                model = str(r.get("model") or "").strip() or media_type
+                prov = _infer_provider(model, str(r.get("provider") or "").strip()) or "google_flow"
+                cr = 0 if prov in ("human_mic", "local", "kokoro") else max(0, int(r.get("credits") or 0))
+                is_active = r.get("approval_status") in ("locked", "approved")
+                p_entry = provider_acc.setdefault(
+                    prov,
+                    {"provider": prov, "total": 0, "effective": 0, "wasted": 0, "regens": 0, "count": 0, "models": {}},
+                )
+                p_entry["total"] += cr
+                if is_active:
+                    p_entry["effective"] += cr
+                else:
+                    p_entry["wasted"] += cr
+                    p_entry["regens"] += 1
+                p_entry["count"] += 1
+
+                m_key = f"{media_type}::{model}"
+                m_entry = p_entry["models"].setdefault(
+                    m_key,
+                    {"model": model, "mediaType": media_type, "count": 0, "regens": 0, "effective": 0, "wasted": 0, "total": 0},
+                )
+                m_entry["count"] += 1
+                m_entry["total"] += cr
+                if is_active:
+                    m_entry["effective"] += cr
+                else:
+                    m_entry["wasted"] += cr
+                    m_entry["regens"] += 1
+
+        _add_take_rows("Image", image_shots)
+        _add_take_rows("Video", video_shots)
+        _add_take_rows("Audio", audio_shots)
+
+        by_provider = []
+        for p_entry in provider_acc.values():
+            models_list = sorted(
+                p_entry["models"].values(),
+                key=lambda x: (-x["total"], -x["count"], x["model"]),
+            )
+            by_provider.append(
+                {
+                    "provider": p_entry["provider"],
+                    "total": p_entry["total"],
+                    "effective": p_entry["effective"],
+                    "wasted": p_entry["wasted"],
+                    "regens": p_entry["regens"],
+                    "count": p_entry["count"],
+                    "models": models_list,
+                }
+            )
+        by_provider.sort(key=lambda x: (-x["total"], -x["count"], x["provider"]))
+
         total_credits = sum(stages.values())
         return {
             "total": total_credits,
@@ -2007,6 +2066,7 @@ class MovieContinuityDB:
             "stages": stages,
             "generations": generations,
             "details": details,
+            "by_provider": by_provider,
         }
 
     def validate_db(self) -> Dict[str, Any]:
