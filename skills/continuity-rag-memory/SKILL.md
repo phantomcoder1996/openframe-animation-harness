@@ -76,9 +76,10 @@ python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py 
   --start-prompt "<exact Frame 0 prompt sent>" \
   --end-prompt "<exact Frame N prompt sent>" \
   --prompt "<exact video prompt sent>" \
-  --conditioning-mode start_end_frames
+  --conditioning-mode start_end_frames \
+  --refs "@char_layan,@char_zayd,@loc_reference_archives"
 ```
-Always pass the exact prompt that produced each take (never the shot's plan prompt re-used for every take). Each new path becomes a new take; earlier takes are marked `rejected` but kept with their prompts, so the take log can later show which prompts and models fail. When you finish a signal, `db-signal-done` copies its instruction into the flagged take's `review_note`, so the reason for the rejection is kept too.
+Always pass `--refs` with the referenced `@asset_tag`s / `asset_id`s (or `image_shot:<id>`) so `image_shot_references`, `video_shot_references`, and `shot_assets` record every dependency edge by foreign-key ID (and `frame_N` is automatically linked to `frame_0` via `anchor_image_shot_id`). Always pass the exact prompt that produced each take (never the shot's plan prompt re-used for every take). Each new path becomes a new take; earlier takes are marked `rejected` but kept with their prompts, so the take log can later show which prompts and models fail. When you finish a signal, `db-signal-done` copies its instruction into the flagged take's `review_note`, so the reason for the rejection is kept too.
 Or link a rendered asset sheet (updates `media_uri`, `provider`, `provider_handle`, `locking_prompt`, and sets `approval_status = 'approved'`):
 ```bash
 python3 .agents/plugins/openframe-animation-harness/tools/studio_toolkit/cli.py db-link-media \

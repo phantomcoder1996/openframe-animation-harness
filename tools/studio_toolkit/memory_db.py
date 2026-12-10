@@ -206,12 +206,36 @@ class MovieContinuityDB:
                 provider_prompt TEXT DEFAULT '',
                 image_path TEXT DEFAULT '',
                 provider_handle TEXT DEFAULT '',
+                anchor_image_shot_id INTEGER,
                 credits INTEGER DEFAULT 0,
                 approval_status TEXT DEFAULT 'pending',
                 review_note TEXT DEFAULT '',
                 metadata_json TEXT DEFAULT '{}',
                 created_at TEXT,
-                FOREIGN KEY (shot_id) REFERENCES shots(shot_id) ON DELETE CASCADE
+                FOREIGN KEY (shot_id) REFERENCES shots(shot_id) ON DELETE CASCADE,
+                FOREIGN KEY (anchor_image_shot_id) REFERENCES image_shots(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS shot_assets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                shot_id TEXT NOT NULL,
+                asset_id TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'reference',
+                FOREIGN KEY (shot_id) REFERENCES shots(shot_id) ON DELETE CASCADE,
+                FOREIGN KEY (asset_id) REFERENCES assets(asset_id) ON DELETE CASCADE,
+                UNIQUE(shot_id, asset_id, role)
+            );
+
+            CREATE TABLE IF NOT EXISTS image_shot_references (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                image_shot_id INTEGER NOT NULL,
+                input_role TEXT NOT NULL DEFAULT 'reference_image',
+                ref_image_shot_id INTEGER,
+                asset_id TEXT,
+                FOREIGN KEY (image_shot_id) REFERENCES image_shots(id) ON DELETE CASCADE,
+                FOREIGN KEY (ref_image_shot_id) REFERENCES image_shots(id) ON DELETE CASCADE,
+                FOREIGN KEY (asset_id) REFERENCES assets(asset_id) ON DELETE CASCADE,
+                CHECK ((ref_image_shot_id IS NOT NULL) OR (asset_id IS NOT NULL))
             );
 
             CREATE TABLE IF NOT EXISTS video_shots (
@@ -312,6 +336,42 @@ class MovieContinuityDB:
             """
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_signals_shot_id ON signals(shot_id)")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS shot_assets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                shot_id TEXT NOT NULL,
+                asset_id TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'reference',
+                FOREIGN KEY (shot_id) REFERENCES shots(shot_id) ON DELETE CASCADE,
+                FOREIGN KEY (asset_id) REFERENCES assets(asset_id) ON DELETE CASCADE,
+                UNIQUE(shot_id, asset_id, role)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS image_shot_references (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                image_shot_id INTEGER NOT NULL,
+                input_role TEXT NOT NULL DEFAULT 'reference_image',
+                ref_image_shot_id INTEGER,
+                asset_id TEXT,
+                FOREIGN KEY (image_shot_id) REFERENCES image_shots(id) ON DELETE CASCADE,
+                FOREIGN KEY (ref_image_shot_id) REFERENCES image_shots(id) ON DELETE CASCADE,
+                FOREIGN KEY (asset_id) REFERENCES assets(asset_id) ON DELETE CASCADE,
+                CHECK ((ref_image_shot_id IS NOT NULL) OR (asset_id IS NOT NULL))
+            )
+            """
+        )
+        img_cols = self._table_columns(conn, "image_shots")
+        if "anchor_image_shot_id" not in img_cols:
+            conn.execute("ALTER TABLE image_shots ADD COLUMN anchor_image_shot_id INTEGER")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_image_shots_anchor ON image_shots(anchor_image_shot_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_shot_assets_shot ON shot_assets(shot_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_shot_assets_asset ON shot_assets(asset_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_image_refs_img_id ON image_shot_references(image_shot_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_image_refs_asset_id ON image_shot_references(asset_id)")
         asset_cols = self._table_columns(conn, "assets")
         for col_name, col_def in [
             ("asset_tag", "TEXT NOT NULL DEFAULT ''"),
@@ -579,6 +639,7 @@ class MovieContinuityDB:
         provider_prompt: str = "",
         image_path: str = "",
         provider_handle: str = "",
+        anchor_image_shot_id: Optional[int] = None,
         credits: int = 0,
         approval_status: str = "pending",
         review_note: str = "",
@@ -587,6 +648,18 @@ class MovieContinuityDB:
         now = datetime.now(timezone.utc).isoformat()
         model = _normalize_model_name(model)
         prov = _infer_provider(model, provider)
+        if anchor_image_shot_id is None and frame_role == "frame_N":
+            f0 = conn.execute(
+                """
+                SELECT id FROM image_shots
+                WHERE shot_id = ? AND frame_role = 'frame_0' AND COALESCE(approval_status, 'pending') != 'rejected'
+                ORDER BY CASE approval_status WHEN 'locked' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, take_number DESC, id DESC
+                LIMIT 1
+                """,
+                (shot_id,),
+            ).fetchone()
+            if f0:
+                anchor_image_shot_id = int(f0["id"])
         existing = conn.execute(
             "SELECT * FROM image_shots WHERE shot_id = ? AND frame_role = ? AND take_number = ?",
             (shot_id, frame_role, take_number),
@@ -602,6 +675,7 @@ class MovieContinuityDB:
                     provider_prompt = CASE WHEN ? != '' THEN ? ELSE provider_prompt END,
                     image_path = CASE WHEN ? != '' THEN ? ELSE image_path END,
                     provider_handle = CASE WHEN ? != '' THEN ? ELSE provider_handle END,
+                    anchor_image_shot_id = COALESCE(?, anchor_image_shot_id),
                     credits = CASE WHEN ? > 0 THEN ? ELSE credits END,
                     approval_status = COALESCE(?, approval_status),
                     review_note = CASE WHEN ? != '' THEN ? ELSE review_note END,
@@ -611,6 +685,7 @@ class MovieContinuityDB:
                 (
                     prov, prov, model, model, prompt, prompt, provider_prompt, provider_prompt,
                     image_path, image_path, provider_handle, provider_handle,
+                    anchor_image_shot_id,
                     credits, credits, approval_status, review_note, review_note,
                     meta_json, meta_json, existing["id"],
                 ),
@@ -620,12 +695,12 @@ class MovieContinuityDB:
             """
             INSERT INTO image_shots (
                 shot_id, frame_role, take_number, provider, model, prompt, provider_prompt,
-                image_path, provider_handle, credits, approval_status, review_note, metadata_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                image_path, provider_handle, anchor_image_shot_id, credits, approval_status, review_note, metadata_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 shot_id, frame_role, take_number, prov, model, prompt, provider_prompt,
-                image_path, provider_handle, credits, approval_status or "pending", review_note, meta_json, now,
+                image_path, provider_handle, anchor_image_shot_id, credits, approval_status or "pending", review_note, meta_json, now,
             ),
         )
         return int(cur.lastrowid)
@@ -738,6 +813,51 @@ class MovieContinuityDB:
                 VALUES (?, ?, ?, ?)
                 """,
                 (video_shot_id, input_role, image_shot_id, asset_id),
+            )
+
+    @staticmethod
+    def _resolve_asset_id(conn: sqlite3.Connection, token: str) -> Optional[str]:
+        tok = (token or "").strip()
+        if not tok:
+            return None
+        row = conn.execute(
+            "SELECT asset_id FROM assets WHERE asset_id = ? OR LOWER(asset_tag) = LOWER(?) OR LOWER(flow_tag) = LOWER(?)",
+            (tok, tok, tok),
+        ).fetchone()
+        return str(row["asset_id"]) if row else None
+
+    @staticmethod
+    def link_shot_asset(conn: sqlite3.Connection, shot_id: str, asset_id: Optional[str], role: str = "reference") -> None:
+        if not shot_id or not asset_id:
+            return
+        conn.execute(
+            "INSERT OR IGNORE INTO shot_assets (shot_id, asset_id, role) VALUES (?, ?, ?)",
+            (shot_id, asset_id, role),
+        )
+
+    @staticmethod
+    def link_image_reference(
+        conn: sqlite3.Connection,
+        image_shot_id: int,
+        input_role: str = "reference_image",
+        ref_image_shot_id: Optional[int] = None,
+        asset_id: Optional[str] = None,
+    ) -> None:
+        if not ref_image_shot_id and not asset_id:
+            return
+        existing = conn.execute(
+            """
+            SELECT id FROM image_shot_references
+            WHERE image_shot_id = ? AND input_role = ?
+              AND COALESCE(ref_image_shot_id, -1) = COALESCE(?, -1)
+              AND COALESCE(asset_id, '') = COALESCE(?, '')
+            """,
+            (image_shot_id, input_role, ref_image_shot_id, asset_id),
+        ).fetchone()
+        if not existing:
+            conn.execute(
+                "INSERT INTO image_shot_references (image_shot_id, input_role, ref_image_shot_id, asset_id) VALUES (?, ?, ?, ?)",
+                (image_shot_id, input_role, ref_image_shot_id, asset_id),
             )
 
     def upsert_audio_shot(
@@ -954,6 +1074,13 @@ class MovieContinuityDB:
                         ),
                     )
 
+                    if loc_tag:
+                        self.link_shot_asset(conn, shot_id, self._resolve_asset_id(conn, loc_tag), "location")
+                    for ct in char_tags:
+                        self.link_shot_asset(conn, shot_id, self._resolve_asset_id(conn, ct), "character")
+                    for pt in prop_tags:
+                        self.link_shot_asset(conn, shot_id, self._resolve_asset_id(conn, pt), "prop")
+
                     start_prompt = shot.get("start_frame_prompt") or ""
                     end_prompt = shot.get("end_frame_prompt") or ""
                     start_uri = shot.get("start_frame_image_uri") or shot.get("start_frame_uri") or ""
@@ -967,11 +1094,18 @@ class MovieContinuityDB:
                             conn, shot_id=shot_id, frame_role="frame_0", take_number=1,
                             model=shot.get("image_model", ""), prompt=start_prompt, image_path=start_uri,
                         )
+                        for ct in char_tags + prop_tags + ([loc_tag] if loc_tag else []):
+                            aid = self._resolve_asset_id(conn, ct)
+                            if aid:
+                                self.link_image_reference(conn, first_img_id, "reference_image", asset_id=aid)
                     if end_prompt or end_uri:
                         last_img_id = self.upsert_image_shot(
                             conn, shot_id=shot_id, frame_role="frame_N", take_number=1,
                             model=shot.get("image_model", ""), prompt=end_prompt, image_path=end_uri,
+                            anchor_image_shot_id=first_img_id,
                         )
+                        if first_img_id:
+                            self.link_image_reference(conn, last_img_id, "anchor_frame", ref_image_shot_id=first_img_id)
 
                     omni_struct = shot.get("omni_structured_prompt") or {}
                     omni_formatted = _format_omni_prompt_text(omni_struct)
@@ -1077,6 +1211,8 @@ class MovieContinuityDB:
         end_prompt: Optional[str] = None,
         provider_prompt: Optional[str] = None,
         conditioning_mode: Optional[str] = None,
+        refs: Optional[List[str]] = None,
+        anchor_frame_id: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Links generated image, video, or asset file paths in the normalized DB.
 
@@ -1130,17 +1266,32 @@ class MovieContinuityDB:
                         prompt=end_prompt or frame_fallback_prompt,
                         image_path=end_frame_uri,
                         provider_handle=provider_handle or "",
+                        anchor_image_shot_id=anchor_frame_id or first_id,
                         credits=credits if chosen_video is None else 0,
                         approval_status="approved",
                         metadata=metadata,
                     )
+                if first_id is not None and refs:
+                    for tok in refs:
+                        if tok.isdigit() or tok.startswith("image_shot:"):
+                            rid = int(tok.split(":", 1)[-1])
+                            self.link_image_reference(conn, first_id, "reference_image", ref_image_shot_id=rid)
+                        else:
+                            aid = self._resolve_asset_id(conn, tok)
+                            if aid:
+                                self.link_image_reference(conn, first_id, "reference_image", asset_id=aid)
+                                self.link_shot_asset(conn, shot_id, aid, "reference")
+                if last_id is not None:
+                    eff_anchor = anchor_frame_id or first_id
+                    if eff_anchor:
+                        self.link_image_reference(conn, last_id, "anchor_frame", ref_image_shot_id=eff_anchor)
                 if chosen_video is not None:
                     model_guess = model or ("veo_3_1" if veo_video_uri else ("omni_1_2" if omni_video_uri else ""))
                     video_take = self._resolve_take_for_new_media(
                         conn, "video_shots", "shot_id = ?", (shot_id,),
                         "video_path", chosen_video,
                     )
-                    self.upsert_video_shot(
+                    vid_id = self.upsert_video_shot(
                         conn,
                         shot_id=shot_id,
                         take_number=video_take,
@@ -1159,6 +1310,19 @@ class MovieContinuityDB:
                         last_frame_path=end_frame_uri or "",
                         approval_status="approved",
                     )
+                    if first_id:
+                        self.link_video_reference(conn, vid_id, "first_frame", image_shot_id=first_id)
+                    if last_id:
+                        self.link_video_reference(conn, vid_id, "last_frame", image_shot_id=last_id)
+                    for tok in refs or []:
+                        if tok.isdigit() or tok.startswith("image_shot:"):
+                            rid = int(tok.split(":", 1)[-1])
+                            self.link_video_reference(conn, vid_id, "reference_image", image_shot_id=rid)
+                        else:
+                            aid = self._resolve_asset_id(conn, tok)
+                            if aid:
+                                self.link_video_reference(conn, vid_id, "reference_image", asset_id=aid)
+                                self.link_shot_asset(conn, shot_id, aid, "reference")
                 conn.execute("UPDATE shots SET updated_at = ? WHERE shot_id = ?", (now, shot_id))
                 result = {"updated": True, "type": "shot", "shot_id": shot_id}
             elif asset_id:
@@ -1686,12 +1850,31 @@ class MovieContinuityDB:
                 sid = img["shot_id"]
                 if img["frame_role"] == "frame_0":
                     fn_rows = conn.execute(
-                        "SELECT id, shot_id, frame_role, take_number, image_path, approval_status FROM image_shots WHERE shot_id = ? AND frame_role = 'frame_N'",
-                        (sid,),
+                        """
+                        SELECT id, shot_id, frame_role, take_number, image_path, approval_status
+                        FROM image_shots
+                        WHERE anchor_image_shot_id = ?
+                           OR id IN (SELECT image_shot_id FROM image_shot_references WHERE ref_image_shot_id = ?)
+                           OR (anchor_image_shot_id IS NULL AND shot_id = ? AND frame_role = 'frame_N')
+                        """,
+                        (int(target_id), int(target_id), sid),
                     ).fetchall()
                     for fn in _pick_active_takes(fn_rows, lambda r: (r["shot_id"], r["frame_role"])):
                         lbl = Path(fn["image_path"]).stem if fn["image_path"] else f"{fn['shot_id']} {fn['frame_role']} take {fn['take_number']}"
                         _add("image_shot", fn["id"], fn["shot_id"], f"frame_N Delta-Edit anchored on frame_0 #{target_id}", fn["approval_status"], lbl)
+                else:
+                    ref_rows = conn.execute(
+                        """
+                        SELECT i.id, i.shot_id, i.frame_role, i.take_number, i.image_path, i.approval_status
+                        FROM image_shots i
+                        JOIN image_shot_references r ON r.image_shot_id = i.id
+                        WHERE r.ref_image_shot_id = ?
+                        """,
+                        (int(target_id),),
+                    ).fetchall()
+                    for ri in _pick_active_takes(ref_rows, lambda r: (r["shot_id"], r["frame_role"])):
+                        lbl = Path(ri["image_path"]).stem if ri["image_path"] else f"{ri['shot_id']} {ri['frame_role']} take {ri['take_number']}"
+                        _add("image_shot", ri["id"], ri["shot_id"], f"image_shot references #{target_id}", ri["approval_status"], lbl)
                 vs_rows = conn.execute(
                     """
                     SELECT DISTINCT v.id, v.shot_id, v.take_number, v.video_path, v.approval_status
@@ -1718,7 +1901,16 @@ class MovieContinuityDB:
                 if not arow:
                     return []
                 aid = arow["asset_id"]
-                atag = arow["asset_tag"] or ""
+                # 1. Direct FK references from image_shot_references and video_shot_references
+                im_ref_rows = conn.execute(
+                    """
+                    SELECT DISTINCT i.id, i.shot_id, i.frame_role, i.take_number, i.image_path, i.approval_status
+                    FROM image_shots i
+                    JOIN image_shot_references r ON r.image_shot_id = i.id
+                    WHERE r.asset_id = ?
+                    """,
+                    (aid,),
+                ).fetchall()
                 vs_ref_rows = conn.execute(
                     """
                     SELECT DISTINCT v.id, v.shot_id, v.take_number, v.video_path, v.approval_status
@@ -1728,23 +1920,31 @@ class MovieContinuityDB:
                     """,
                     (aid,),
                 ).fetchall()
-                for vs in _pick_active_takes(vs_ref_rows, lambda r: r["shot_id"]):
+                # 2. FK references via shot_assets junction table
+                sa_im_rows = conn.execute(
+                    """
+                    SELECT DISTINCT i.id, i.shot_id, i.frame_role, i.take_number, i.image_path, i.approval_status
+                    FROM image_shots i
+                    JOIN shot_assets sa ON sa.shot_id = i.shot_id
+                    WHERE sa.asset_id = ?
+                    """,
+                    (aid,),
+                ).fetchall()
+                sa_vs_rows = conn.execute(
+                    """
+                    SELECT DISTINCT v.id, v.shot_id, v.take_number, v.video_path, v.approval_status
+                    FROM video_shots v
+                    JOIN shot_assets sa ON sa.shot_id = v.shot_id
+                    WHERE sa.asset_id = ?
+                    """,
+                    (aid,),
+                ).fetchall()
+                for im in _pick_active_takes(im_ref_rows + sa_im_rows, lambda r: (r["shot_id"], r["frame_role"])):
+                    lbl = Path(im["image_path"]).stem if im["image_path"] else f"{im['shot_id']} {im['frame_role']} take {im['take_number']}"
+                    _add("image_shot", im["id"], im["shot_id"], f"image_shot references asset {aid}", im["approval_status"], lbl)
+                for vs in _pick_active_takes(vs_ref_rows + sa_vs_rows, lambda r: r["shot_id"]):
                     lbl = Path(vs["video_path"]).stem if vs["video_path"] else f"{vs['shot_id']} video take {vs['take_number']}"
                     _add("video_shot", vs["id"], vs["shot_id"], f"video_shot references asset {aid}", vs["approval_status"], lbl)
-                if atag:
-                    all_im: List[sqlite3.Row] = []
-                    all_vs: List[sqlite3.Row] = []
-                    for sh in conn.execute("SELECT shot_id, location_tag, character_tags_json, prop_tags_json, approval_status FROM shots").fetchall():
-                        tags_str = f"{sh['location_tag']} {sh['character_tags_json']} {sh['prop_tags_json']}".lower()
-                        if atag.lower() in tags_str:
-                            all_im.extend(conn.execute("SELECT id, shot_id, frame_role, take_number, image_path, approval_status FROM image_shots WHERE shot_id = ?", (sh["shot_id"],)).fetchall())
-                            all_vs.extend(conn.execute("SELECT id, shot_id, take_number, video_path, approval_status FROM video_shots WHERE shot_id = ?", (sh["shot_id"],)).fetchall())
-                    for im in _pick_active_takes(all_im, lambda r: (r["shot_id"], r["frame_role"])):
-                        lbl = Path(im["image_path"]).stem if im["image_path"] else f"{im['shot_id']} {im['frame_role']} take {im['take_number']}"
-                        _add("image_shot", im["id"], im["shot_id"], f"shot uses asset {atag}", im["approval_status"], lbl)
-                    for vs in _pick_active_takes(all_vs, lambda r: r["shot_id"]):
-                        lbl = Path(vs["video_path"]).stem if vs["video_path"] else f"{vs['shot_id']} video take {vs['take_number']}"
-                        _add("video_shot", vs["id"], vs["shot_id"], f"shot uses asset {atag}", vs["approval_status"], lbl)
 
             elif t == "shot":
                 im_rows = conn.execute("SELECT id, shot_id, frame_role, take_number, image_path, approval_status FROM image_shots WHERE shot_id = ?", (target_id,)).fetchall()

@@ -298,6 +298,7 @@ def cmd_rag_context_pack(args):
 def cmd_db_link_media(args):
     db = MovieContinuityDB(Path(args.db))
     meta = json.loads(args.metadata_json) if args.metadata_json else None
+    refs = [r.strip() for r in args.refs.split(",") if r.strip()] if getattr(args, "refs", None) else None
     res = db.link_media(
         shot_id=args.shot_id,
         asset_id=args.asset_id,
@@ -317,6 +318,8 @@ def cmd_db_link_media(args):
         end_prompt=args.end_prompt,
         provider_prompt=args.provider_prompt,
         conditioning_mode=args.conditioning_mode,
+        refs=refs,
+        anchor_frame_id=args.anchor_frame_id,
     )
     print(json.dumps(res, indent=2, ensure_ascii=False))
 
@@ -564,6 +567,8 @@ def main():
     link_p.add_argument("--end-prompt", default=None, help="Exact prompt used for the Frame N take (overrides --prompt)")
     link_p.add_argument("--provider-prompt", default=None, help="Provider-formatted video prompt, if different from --prompt")
     link_p.add_argument("--conditioning-mode", default=None, help="How the video take was conditioned (a conditioning_modes value from model_registry.json, e.g. start_end_frames, reference_images)")
+    link_p.add_argument("--refs", default=None, help="Comma-separated referenced asset_ids/@tags or image_shot IDs to link via FK junction tables")
+    link_p.add_argument("--anchor-frame-id", type=int, default=None, help="Explicit Frame 0 image_shots.id that Frame N is anchored on")
 
     # 7. db-export-json (human-only export)
     exj_p = subparsers.add_parser(

@@ -12,6 +12,10 @@ erDiagram
     shots ||--o{ video_shots : "1 shot has many video take rows"
     shots ||--o{ audio_shots : "1 shot has many audio stem/TTS rows"
     shots ||--o{ signals : "1 shot has many pending agent signals"
+    shots ||--o{ shot_assets : "1 shot uses many assets"
+    assets ||--o{ shot_assets : "referenced by shots"
+    image_shots ||--o{ image_shot_references : "anchored/conditioned on assets or frame_0"
+    assets ||--o{ image_shot_references : "referenced by image takes"
     image_shots ||--o{ video_shot_references : "referenced by video takes"
     assets ||--o{ video_shot_references : "referenced by video takes"
     video_shots ||--o{ video_shot_references : "uses image_shots or assets"
@@ -54,6 +58,7 @@ erDiagram
         TEXT provider_prompt
         TEXT image_path
         TEXT provider_handle
+        INTEGER anchor_image_shot_id FK
         INTEGER credits
         TEXT approval_status
         TEXT review_note
@@ -89,6 +94,21 @@ erDiagram
         TEXT input_role
         INTEGER image_shot_id FK
         TEXT asset_id FK
+    }
+
+    image_shot_references {
+        INTEGER id PK
+        INTEGER image_shot_id FK
+        TEXT input_role
+        INTEGER ref_image_shot_id FK
+        TEXT asset_id FK
+    }
+
+    shot_assets {
+        INTEGER id PK
+        TEXT shot_id FK
+        TEXT asset_id FK
+        TEXT role
     }
 
     audio_shots {
@@ -147,3 +167,5 @@ erDiagram
 - **`shots` → `signals`**: `signals.shot_id` is a nullable FK referencing `shots(shot_id) ON DELETE CASCADE` for human-to-agent regeneration/modification instructions. Agents query `signals` (and `db-dependents`) before generation and delete executed signals via `db-signal-done`.
 - **`video_shots` → `image_shots`**: `first_image_shot_id` and `last_image_shot_id` are nullable FKs referencing `image_shots(id) ON DELETE SET NULL` for `start_end_frames` conditioning.
 - **`video_shot_references`**: Junction table linking a `video_shots(id)` row (`ON DELETE CASCADE`) to any number of `image_shots(id)` and/or `assets(asset_id)` rows (`ON DELETE CASCADE`) with `input_role` (`first_frame | last_frame | reference_image | character_ref | location_plate | prop_ref`).
+- **`image_shot_references` & `image_shots.anchor_image_shot_id`**: FK links from `frame_N` to `frame_0` (`anchor_image_shot_id`) and from `image_shots(id)` to referenced `assets(asset_id)` / `image_shots(id)` (`ON DELETE CASCADE`).
+- **`shot_assets`**: Junction table linking `shots(shot_id)` to `assets(asset_id)` (`ON DELETE CASCADE`) by FK ID so `db-dependents` resolves asset → shot/image/video dependencies strictly by ID.
