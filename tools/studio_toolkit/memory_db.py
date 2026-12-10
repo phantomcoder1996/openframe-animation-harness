@@ -57,6 +57,54 @@ def _format_omni_prompt_text(omni_dict: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+_MODEL_ALIASES: Dict[str, str] = {
+    "nanobanana2.1": "nano-banana-2.1",
+    "nanobananapro": "nano-banana-pro",
+    "omni1.1flash": "omni-1.1-flash",
+    "omni1.2": "omni-1.2",
+    "omni1.2flash": "omni-1.2",
+    "veo3.1": "veo-3.1",
+    "veo3.1lite": "veo-3.1-lite",
+    "veo3.1fast": "veo-3.1-fast",
+    "veo3.1quality": "veo-3.1-quality",
+    "s2.1profree": "fish-s2.1-pro-free",
+    "fishs2.1profree": "fish-s2.1-pro-free",
+    "elevenv4": "elevenlabs-v4",
+    "elevenlabsv4": "elevenlabs-v4",
+    "elevenv4turbo": "elevenlabs-v4-turbo",
+    "elevenlabsv4turbo": "elevenlabs-v4-turbo",
+    "elevenv3": "elevenlabs-v3",
+    "elevenlabsv3": "elevenlabs-v3",
+    "elevenmultilingualv2": "elevenlabs-multilingual-v2",
+    "elevenlabsmultilingualv2": "elevenlabs-multilingual-v2",
+    "elevenflashv25": "elevenlabs-flash-v2.5",
+    "elevenlabsflashv2.5": "elevenlabs-flash-v2.5",
+}
+
+
+def _load_registry_model_lookup() -> Dict[str, str]:
+    lookup = dict(_MODEL_ALIASES)
+    reg_path = Path(__file__).resolve().parents[2] / "model_registry.json"
+    if reg_path.exists():
+        try:
+            data = json.loads(reg_path.read_text(encoding="utf-8"))
+            for key in data.get("models", {}):
+                compact = re.sub(r"[\s_-]+", "", str(key).lower())
+                lookup.setdefault(compact, str(key))
+        except Exception:
+            pass
+    return lookup
+
+
+def _normalize_model_name(model: str = "") -> str:
+    raw = str(model or "").strip()
+    if not raw:
+        return ""
+    compact = re.sub(r"[\s_-]+", "", raw.lower())
+    lookup = _load_registry_model_lookup()
+    return lookup.get(compact, raw)
+
+
 def _infer_provider(model: str = "", explicit_provider: str = "") -> str:
     if explicit_provider:
         return explicit_provider
@@ -561,6 +609,7 @@ class MovieContinuityDB:
         metadata: Optional[Dict[str, Any]] = None,
     ) -> int:
         now = datetime.now(timezone.utc).isoformat()
+        model = _normalize_model_name(model)
         prov = _infer_provider(model, provider)
         existing = conn.execute(
             "SELECT * FROM image_shots WHERE shot_id = ? AND frame_role = ? AND take_number = ?",
@@ -627,6 +676,7 @@ class MovieContinuityDB:
         metadata: Optional[Dict[str, Any]] = None,
     ) -> int:
         now = datetime.now(timezone.utc).isoformat()
+        model = _normalize_model_name(model)
         prov = _infer_provider(model, provider)
         existing = conn.execute(
             "SELECT * FROM video_shots WHERE shot_id = ? AND take_number = ? AND COALESCE(model, '') = COALESCE(?, '')",
@@ -733,6 +783,7 @@ class MovieContinuityDB:
         metadata: Optional[Dict[str, Any]] = None,
     ) -> int:
         now = datetime.now(timezone.utc).isoformat()
+        model = _normalize_model_name(model)
         prov = _infer_provider(model, provider)
         existing = conn.execute(
             """
@@ -1796,6 +1847,8 @@ class MovieContinuityDB:
     ) -> Dict[str, Any]:
         """Insert a new audio take (e.g. human mic recording) and enforce single-lock per (shot_id, stem_type, language)."""
         now = datetime.now(timezone.utc).isoformat()
+        norm_model = _normalize_model_name(model)
+        norm_prov = _infer_provider(norm_model, provider)
         lang_norm = (language or "en").strip().lower()
         stem_norm = (stem_type or "DX").strip().upper()
         with self._connect() as conn:
@@ -1828,7 +1881,7 @@ class MovieContinuityDB:
                     audio_path, has_audio, provider_handle, credits, approval_status, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (shot_id, stem_norm, lang_norm, next_take, provider, model, prompt, audio_path, has_audio, provider_handle, credits, approval_status, now),
+                (shot_id, stem_norm, lang_norm, next_take, norm_prov, norm_model, prompt, audio_path, has_audio, provider_handle, credits, approval_status, now),
             )
             row = dict(conn.execute("SELECT * FROM audio_shots WHERE id = ?", (cur.lastrowid,)).fetchone())
         return row
@@ -2008,7 +2061,7 @@ class MovieContinuityDB:
 
         def _collect_take_rows(media_type: str, rows: List[Dict[str, Any]]) -> None:
             for r in rows:
-                model = str(r.get("model") or "").strip() or media_type
+                model = _normalize_model_name(str(r.get("model") or "").strip()) or media_type
                 prov = _infer_provider(model, str(r.get("provider") or "").strip()) or "google_flow"
                 cr = 0 if prov in ("human_mic", "local", "kokoro") else max(0, int(r.get("credits") or 0))
                 if media_type == "Image":
