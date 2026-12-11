@@ -451,21 +451,30 @@ def cmd_db_dependents(args):
 
 
 def cmd_db_record_audio(args):
-    """Register a recorded audio take in audio_shots and lock it per (shot_id, stem_type, language)."""
+    """Register a recorded audio take in audio_shots and lock it per (shot_id, stem_type, language, cue_id)."""
     db = MovieContinuityDB(args.db)
+    handle = (getattr(args, "voice_id", None) or args.provider_handle or "").strip()
     row = db.add_audio_take(
         shot_id=args.shot_id,
         audio_path=args.audio_path,
         language=args.language,
         stem_type=args.stem_type,
+        cue_id=getattr(args, "cue_id", "") or "",
         provider=args.provider,
         model=args.model,
         prompt=args.prompt or "",
         approval_status=args.status,
-        provider_handle=args.provider_handle or "",
+        provider_handle=handle,
         credits=args.credits,
     )
     print(json.dumps({"recorded": True, "audio_shot": row}, indent=2, ensure_ascii=False))
+
+
+def cmd_db_repair(args):
+    """Repair duplicate paths, colliding takes, missing SFX cue_ids, junk assets, and seed asset_takes."""
+    db = MovieContinuityDB(args.db)
+    report = db.repair_db(dry_run=bool(args.dry_run))
+    print(json.dumps(report, indent=2, ensure_ascii=False))
 
 
 def main():
@@ -587,7 +596,7 @@ def main():
     # 13. db-update
     du_p = subparsers.add_parser("db-update", help="Update a scene, shot, or asset directly in SQLite movie_memory.db")
     du_p.add_argument("--db", required=True, help="Path to SQLite Continuity DB")
-    du_p.add_argument("--type", required=True, choices=["scene", "shot", "image_shot", "video_shot", "audio_shot", "asset"], help="Record table")
+    du_p.add_argument("--type", required=True, choices=["scene", "shot", "image_shot", "video_shot", "audio_shot", "asset", "asset_take"], help="Record table")
     du_p.add_argument("--id", required=True, help="scene_id, shot_id, or asset_id/@tag")
     du_p.add_argument("--status", default=None, choices=["approved", "locked", "rejected", "pending"], help="Approval status")
     du_p.add_argument("--note", default=None, help="Review note")
@@ -631,12 +640,19 @@ def main():
     dra_p.add_argument("--audio-path", required=True, help="Relative path to audio file")
     dra_p.add_argument("--language", default="en", help="Language code (e.g. en, ar, fr)")
     dra_p.add_argument("--stem-type", default="DX", help="Stem type (DX, AMB, SFX, MX)")
+    dra_p.add_argument("--cue-id", default="", help="Cue identifier for SFX/MX/AMB stems (defaults to filename stem)")
     dra_p.add_argument("--provider", default="human_mic", help="Provider name")
     dra_p.add_argument("--model", default="human_mic", help="Model or mic source")
     dra_p.add_argument("--prompt", default="", help="Script/prompt text")
     dra_p.add_argument("--provider-handle", default="", help="Provider voice/generation handle (e.g. voice_id)")
+    dra_p.add_argument("--voice-id", default="", help="Alias for --provider-handle (TTS voice ID)")
     dra_p.add_argument("--credits", type=int, default=0, help="Actual provider credits deducted for this take")
     dra_p.add_argument("--status", default="locked", choices=["approved", "locked", "pending", "rejected"], help="Initial status")
+
+    # 19. db-repair
+    rep_p = subparsers.add_parser("db-repair", help="Repair duplicate paths/takes, backfill cue_id, merge junk assets, and enforce unique indexes")
+    rep_p.add_argument("--db", required=True, help="Path to SQLite Continuity DB")
+    rep_p.add_argument("--dry-run", action="store_true", help="Preview changes without modifying the database")
 
     args = parser.parse_args()
     if args.command == "init":
@@ -669,6 +685,8 @@ def main():
         cmd_db_dependents(args)
     elif args.command == "db-record-audio":
         cmd_db_record_audio(args)
+    elif args.command == "db-repair":
+        cmd_db_repair(args)
 
 
 if __name__ == "__main__":

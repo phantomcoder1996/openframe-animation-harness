@@ -11,6 +11,7 @@ Zero external dependencies (Python standard library only).
 import json
 import math
 import re
+import shutil
 import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
@@ -280,6 +281,7 @@ class MovieContinuityDB:
                 shot_id TEXT NOT NULL,
                 stem_type TEXT NOT NULL DEFAULT 'DX',
                 language TEXT DEFAULT '',
+                cue_id TEXT NOT NULL DEFAULT '',
                 take_number INTEGER NOT NULL DEFAULT 1,
                 provider TEXT DEFAULT '',
                 model TEXT DEFAULT '',
@@ -294,6 +296,23 @@ class MovieContinuityDB:
                 metadata_json TEXT DEFAULT '{}',
                 created_at TEXT,
                 FOREIGN KEY (shot_id) REFERENCES shots(shot_id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS asset_takes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                asset_id TEXT NOT NULL,
+                take_number INTEGER NOT NULL DEFAULT 1,
+                provider TEXT DEFAULT '',
+                model TEXT DEFAULT '',
+                prompt TEXT DEFAULT '',
+                media_uri TEXT DEFAULT '',
+                provider_handle TEXT DEFAULT '',
+                credits INTEGER DEFAULT 0,
+                approval_status TEXT DEFAULT 'pending',
+                review_note TEXT DEFAULT '',
+                metadata_json TEXT DEFAULT '{}',
+                created_at TEXT,
+                FOREIGN KEY (asset_id) REFERENCES assets(asset_id) ON DELETE CASCADE
             );
 
             CREATE TABLE IF NOT EXISTS signals (
@@ -393,6 +412,49 @@ class MovieContinuityDB:
             conn.execute(
                 "UPDATE audio_shots SET has_audio = CASE WHEN TRIM(COALESCE(audio_path, '')) != '' THEN 1 ELSE 0 END"
             )
+        if "cue_id" not in audio_cols:
+            conn.execute("ALTER TABLE audio_shots ADD COLUMN cue_id TEXT NOT NULL DEFAULT ''")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS asset_takes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                asset_id TEXT NOT NULL,
+                take_number INTEGER NOT NULL DEFAULT 1,
+                provider TEXT DEFAULT '',
+                model TEXT DEFAULT '',
+                prompt TEXT DEFAULT '',
+                media_uri TEXT DEFAULT '',
+                provider_handle TEXT DEFAULT '',
+                credits INTEGER DEFAULT 0,
+                approval_status TEXT DEFAULT 'pending',
+                review_note TEXT DEFAULT '',
+                metadata_json TEXT DEFAULT '{}',
+                created_at TEXT,
+                FOREIGN KEY (asset_id) REFERENCES assets(asset_id) ON DELETE CASCADE
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_asset_takes_asset_id ON asset_takes(asset_id)")
+        self._ensure_v2_indexes(conn, strict=False)
+
+    @staticmethod
+    def _ensure_v2_indexes(conn: sqlite3.Connection, strict: bool = True) -> None:
+        """Create unique slot/path indexes. When strict=False, skip if pre-repair legacy duplicates exist."""
+        stmts = [
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_image_slot_take ON image_shots(shot_id, frame_role, take_number)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_image_path ON image_shots(image_path) WHERE TRIM(COALESCE(image_path, '')) != ''",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_video_slot_take ON video_shots(shot_id, take_number)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_video_path ON video_shots(video_path) WHERE TRIM(COALESCE(video_path, '')) != ''",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_audio_slot_take ON audio_shots(shot_id, stem_type, COALESCE(language, ''), COALESCE(cue_id, ''), take_number)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_audio_path ON audio_shots(audio_path) WHERE TRIM(COALESCE(audio_path, '')) != ''",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_asset_take ON asset_takes(asset_id, take_number)",
+        ]
+        for sql in stmts:
+            try:
+                conn.execute(sql)
+            except sqlite3.IntegrityError:
+                if strict:
+                    raise
 
     def _migrate_legacy_schema(self, conn: sqlite3.Connection) -> None:
         """Migrate legacy flat scenes/shots/scene_shots tables into normalized v2 tables."""
@@ -730,14 +792,9 @@ class MovieContinuityDB:
         model = _normalize_model_name(model)
         prov = _infer_provider(model, provider)
         existing = conn.execute(
-            "SELECT * FROM video_shots WHERE shot_id = ? AND take_number = ? AND COALESCE(model, '') = COALESCE(?, '')",
-            (shot_id, take_number, model),
+            "SELECT * FROM video_shots WHERE shot_id = ? AND take_number = ?",
+            (shot_id, take_number),
         ).fetchone()
-        if not existing and take_number == 1:
-            existing = conn.execute(
-                "SELECT * FROM video_shots WHERE shot_id = ? AND take_number = 1",
-                (shot_id,),
-            ).fetchone()
         meta_json = json.dumps(metadata or {}, ensure_ascii=False)
         if existing:
             conn.execute(
@@ -866,6 +923,7 @@ class MovieContinuityDB:
         shot_id: str,
         stem_type: str = "DX",
         language: str = "",
+        cue_id: str = "",
         take_number: int = 1,
         provider: str = "",
         model: str = "",
@@ -884,9 +942,10 @@ class MovieContinuityDB:
         existing = conn.execute(
             """
             SELECT * FROM audio_shots
-            WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = COALESCE(?, '') AND take_number = ?
+            WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = COALESCE(?, '')
+              AND COALESCE(cue_id, '') = COALESCE(?, '') AND take_number = ?
             """,
-            (shot_id, stem_type, language, take_number),
+            (shot_id, stem_type, language, cue_id, take_number),
         ).fetchone()
         meta_json = json.dumps(metadata or {}, ensure_ascii=False)
         if existing:
@@ -917,12 +976,12 @@ class MovieContinuityDB:
         cur = conn.execute(
             """
             INSERT INTO audio_shots (
-                shot_id, stem_type, language, take_number, provider, model, prompt, provider_prompt,
+                shot_id, stem_type, language, cue_id, take_number, provider, model, prompt, provider_prompt,
                 audio_path, has_audio, provider_handle, credits, approval_status, review_note, metadata_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                shot_id, stem_type, language, take_number, prov, model, prompt, provider_prompt,
+                shot_id, stem_type, language, cue_id or "", take_number, prov, model, prompt, provider_prompt,
                 audio_path, has_audio, provider_handle, credits, approval_status or "pending", review_note, meta_json, now,
             ),
         )
@@ -1171,7 +1230,14 @@ class MovieContinuityDB:
         path_col: str,
         new_path: str,
     ) -> int:
-        """Auto-version takes when linking a new media path, rejecting prior takes."""
+        """Auto-version takes when linking a new media path, rejecting prior takes and preventing cross-slot path collisions."""
+        if (new_path or "").strip():
+            conflict = conn.execute(
+                f"SELECT id FROM {table} WHERE {path_col} = ? AND NOT ({where_sql})",
+                (new_path,) + where_params,
+            ).fetchone()
+            if conflict:
+                raise ValueError(f"Path '{new_path}' is already owned by another {table} slot (id={conflict['id']}).")
         rows = conn.execute(
             f"SELECT id, take_number, {path_col} FROM {table} WHERE {where_sql} ORDER BY take_number DESC",
             where_params,
@@ -1326,17 +1392,61 @@ class MovieContinuityDB:
                 conn.execute("UPDATE shots SET updated_at = ? WHERE shot_id = ?", (now, shot_id))
                 result = {"updated": True, "type": "shot", "shot_id": shot_id}
             elif asset_id:
-                row = conn.execute(
-                    "SELECT * FROM assets WHERE asset_id = ? OR asset_tag = ? OR flow_tag = ?",
-                    (asset_id, asset_id, asset_id),
-                ).fetchone()
+                aid = self._resolve_asset_id(conn, asset_id)
+                row = conn.execute("SELECT * FROM assets WHERE asset_id = ?", (aid,)).fetchone() if aid else None
                 if not row:
                     raise ValueError(f"Asset '{asset_id}' not found in Continuity RAG DB.")
                 new_media = media_uri if media_uri is not None else row["media_uri"]
-                new_provider = _infer_provider(model or "", provider or "") or row["provider"]
+                new_model = _normalize_model_name(model or "")
+                new_provider = _infer_provider(new_model, provider or "") or row["provider"]
                 new_handle = provider_handle if provider_handle is not None else row["provider_handle"]
                 new_prompt = prompt if prompt is not None else row["locking_prompt"]
-                new_status = "approved" if (new_media or new_handle) else row["approval_status"]
+                new_status = "locked" if (new_media or new_handle) else row["approval_status"]
+                if new_media:
+                    at_take = self._resolve_take_for_new_media(
+                        conn, "asset_takes", "asset_id = ?", (row["asset_id"],), "media_uri", new_media
+                    )
+                    conn.execute(
+                        "UPDATE asset_takes SET approval_status = 'approved' WHERE asset_id = ? AND approval_status = 'locked'",
+                        (row["asset_id"],),
+                    )
+                    existing_at = conn.execute(
+                        "SELECT id FROM asset_takes WHERE asset_id = ? AND take_number = ?",
+                        (row["asset_id"], at_take),
+                    ).fetchone()
+                    meta_json = json.dumps(metadata or {}, ensure_ascii=False)
+                    if existing_at:
+                        conn.execute(
+                            """
+                            UPDATE asset_takes SET
+                              provider = CASE WHEN ? != '' THEN ? ELSE provider END,
+                              model = CASE WHEN ? != '' THEN ? ELSE model END,
+                              prompt = CASE WHEN ? != '' THEN ? ELSE prompt END,
+                              media_uri = ?,
+                              provider_handle = CASE WHEN ? != '' THEN ? ELSE provider_handle END,
+                              credits = CASE WHEN ? > 0 THEN ? ELSE credits END,
+                              approval_status = 'locked'
+                            WHERE id = ?
+                            """,
+                            (
+                                new_provider, new_provider, new_model, new_model,
+                                new_prompt or "", new_prompt or "", new_media,
+                                new_handle or "", new_handle or "", credits, credits, existing_at["id"],
+                            ),
+                        )
+                    else:
+                        conn.execute(
+                            """
+                            INSERT INTO asset_takes (
+                              asset_id, take_number, provider, model, prompt, media_uri,
+                              provider_handle, credits, approval_status, metadata_json, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'locked', ?, ?)
+                            """,
+                            (
+                                row["asset_id"], at_take, new_provider, new_model,
+                                new_prompt or "", new_media, new_handle or "", credits, meta_json, now,
+                            ),
+                        )
                 conn.execute(
                     """
                     UPDATE assets SET
@@ -1661,31 +1771,17 @@ class MovieContinuityDB:
                     )
                 row = conn.execute("SELECT * FROM shots WHERE shot_id = ?", (record_id,)).fetchone()
                 if not row:
-                    scene_id = "_".join(record_id.split("_")[:2]) if "_" in record_id else "SCENE_01"
-                    idx_m = re.search(r"SHOT_(\d+)", record_id, re.I)
-                    shot_num = int(idx_m.group(1)) if idx_m else 1
-                    conn.execute(
-                        "INSERT OR IGNORE INTO scenes (scene_id, narrative_title, updated_at) VALUES (?, ?, ?)",
-                        (scene_id, scene_id, now),
-                    )
-                    conn.execute(
-                        """
-                        INSERT INTO shots (shot_id, scene_id, shot_number, shot_type, approval_status, review_note, updated_at)
-                        VALUES (?, ?, ?, 'video', ?, ?, ?)
-                        """,
-                        (record_id, scene_id, shot_num, approval_status or "pending", review_note or "", now),
-                    )
-                else:
-                    conn.execute(
-                        """
-                        UPDATE shots SET
-                          approval_status = COALESCE(?, approval_status),
-                          review_note = COALESCE(?, review_note),
-                          updated_at = ?
-                        WHERE shot_id = ?
-                        """,
-                        (approval_status, review_note, now, record_id),
-                    )
+                    raise ValueError(f"Shot '{record_id}' not found in shots table.")
+                conn.execute(
+                    """
+                    UPDATE shots SET
+                      approval_status = COALESCE(?, approval_status),
+                      review_note = COALESCE(?, review_note),
+                      updated_at = ?
+                    WHERE shot_id = ?
+                    """,
+                    (approval_status, review_note, now, record_id),
+                )
                 if start_frame_uri is not None:
                     self.upsert_image_shot(conn, shot_id=record_id, frame_role="frame_0", image_path=start_frame_uri)
                 if end_frame_uri is not None:
@@ -1745,8 +1841,8 @@ class MovieContinuityDB:
                     raise ValueError(f"audio_shots row id={record_id} not found.")
                 if approval_status == "locked":
                     conn.execute(
-                        "UPDATE audio_shots SET approval_status = 'approved' WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = COALESCE(?, '') AND COALESCE(provider_handle, '') = COALESCE(?, '') AND id != ? AND approval_status = 'locked'",
-                        (row["shot_id"], row["stem_type"], row["language"], row["provider_handle"], row_id),
+                        "UPDATE audio_shots SET approval_status = 'approved' WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = COALESCE(?, '') AND COALESCE(cue_id, '') = COALESCE(?, '') AND id != ? AND approval_status = 'locked'",
+                        (row["shot_id"], row["stem_type"], row["language"], row["cue_id"], row_id),
                     )
                 conn.execute(
                     """
@@ -1761,36 +1857,53 @@ class MovieContinuityDB:
                 )
                 return dict(conn.execute("SELECT * FROM audio_shots WHERE id = ?", (row_id,)).fetchone())
 
-            if record_type == "asset":
-                row = conn.execute(
-                    "SELECT * FROM assets WHERE asset_id = ? OR asset_tag = ? OR flow_tag = ?",
-                    (record_id, record_id, record_id),
-                ).fetchone()
-                rej_json = json.dumps(rejected_takes, ensure_ascii=False) if rejected_takes is not None else None
+            if record_type == "asset_take":
+                row_id = int(record_id)
+                row = conn.execute("SELECT * FROM asset_takes WHERE id = ?", (row_id,)).fetchone()
                 if not row:
-                    tag = record_id if record_id.startswith("@") else f"@{record_id.lower()}"
-                    cat = "prop" if "prop" in record_id.lower() else ("location" if "loc" in record_id.lower() else "character")
+                    raise ValueError(f"asset_takes row id={record_id} not found.")
+                if approval_status == "locked":
                     conn.execute(
-                        """
-                        INSERT INTO assets (asset_id, asset_tag, flow_tag, category, name, media_uri, approval_status, review_note, rejected_takes_json, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (record_id, tag, tag, cat, title or record_id, media_uri, approval_status or "pending", review_note or "", rej_json or "[]", now),
+                        "UPDATE asset_takes SET approval_status = 'approved' WHERE asset_id = ? AND id != ? AND approval_status = 'locked'",
+                        (row["asset_id"], row_id),
                     )
-                else:
+                conn.execute(
+                    """
+                    UPDATE asset_takes SET
+                      approval_status = COALESCE(?, approval_status),
+                      review_note = COALESCE(?, review_note),
+                      media_uri = COALESCE(?, media_uri)
+                    WHERE id = ?
+                    """,
+                    (approval_status, review_note, media_uri, row_id),
+                )
+                updated = dict(conn.execute("SELECT * FROM asset_takes WHERE id = ?", (row_id,)).fetchone())
+                if updated["approval_status"] in ("locked", "approved") and updated["media_uri"]:
                     conn.execute(
-                        """
-                        UPDATE assets SET
-                          approval_status = COALESCE(?, approval_status),
-                          review_note = COALESCE(?, review_note),
-                          rejected_takes_json = COALESCE(?, rejected_takes_json),
-                          media_uri = COALESCE(?, media_uri),
-                          updated_at = ?
-                        WHERE asset_id = ?
-                        """,
-                        (approval_status, review_note, rej_json, media_uri, now, row["asset_id"]),
+                        "UPDATE assets SET media_uri = ?, approval_status = ?, updated_at = ? WHERE asset_id = ?",
+                        (updated["media_uri"], updated["approval_status"], now, row["asset_id"]),
                     )
-                return dict(conn.execute("SELECT * FROM assets WHERE asset_id = ? OR asset_tag = ?", (record_id, record_id)).fetchone())
+                return updated
+
+            if record_type == "asset":
+                aid = self._resolve_asset_id(conn, record_id)
+                row = conn.execute("SELECT * FROM assets WHERE asset_id = ?", (aid,)).fetchone() if aid else None
+                if not row:
+                    raise ValueError(f"Asset '{record_id}' not found in assets table.")
+                rej_json = json.dumps(rejected_takes, ensure_ascii=False) if rejected_takes is not None else None
+                conn.execute(
+                    """
+                    UPDATE assets SET
+                      approval_status = COALESCE(?, approval_status),
+                      review_note = COALESCE(?, review_note),
+                      rejected_takes_json = COALESCE(?, rejected_takes_json),
+                      media_uri = COALESCE(?, media_uri),
+                      updated_at = ?
+                    WHERE asset_id = ?
+                    """,
+                    (approval_status, review_note, rej_json, media_uri, now, row["asset_id"]),
+                )
+                return dict(conn.execute("SELECT * FROM assets WHERE asset_id = ?", (row["asset_id"],)).fetchone())
 
         raise ValueError(f"Unsupported record_type: {record_type}")
 
@@ -2007,18 +2120,26 @@ class MovieContinuityDB:
                     resolved_target = aid
             resolved_scene = scene_id
             resolved_shot = shot_id
-            if not resolved_shot and target_table in ("image_shot", "video_shot", "audio_shot"):
+            if target_table in ("image_shot", "video_shot", "audio_shot") and str(resolved_target).isdigit():
                 tbl = {"image_shot": "image_shots", "video_shot": "video_shots", "audio_shot": "audio_shots"}[target_table]
                 row = conn.execute(f"SELECT shot_id FROM {tbl} WHERE id = ?", (int(resolved_target),)).fetchone()
-                if row:
+                if row and row["shot_id"]:
                     resolved_shot = row["shot_id"]
             elif not resolved_shot and target_table == "shot":
                 resolved_shot = resolved_target
 
-            if not resolved_scene and resolved_shot:
-                srow = conn.execute("SELECT scene_id FROM shots WHERE shot_id = ?", (resolved_shot,)).fetchone()
+            if resolved_shot:
+                srow = conn.execute("SELECT shot_id, scene_id FROM shots WHERE shot_id = ?", (resolved_shot,)).fetchone()
+                if not srow:
+                    stripped = re.sub(r"_frame_[0N]$", "", str(resolved_shot), flags=re.IGNORECASE)
+                    if stripped != resolved_shot:
+                        srow = conn.execute("SELECT shot_id, scene_id FROM shots WHERE shot_id = ?", (stripped,)).fetchone()
                 if srow:
-                    resolved_scene = srow["scene_id"]
+                    resolved_shot = srow["shot_id"]
+                    if not resolved_scene:
+                        resolved_scene = srow["scene_id"]
+                else:
+                    resolved_shot = None
 
             cur = conn.execute(
                 """
@@ -2085,6 +2206,7 @@ class MovieContinuityDB:
         audio_path: str,
         language: str = "en",
         stem_type: str = "DX",
+        cue_id: str = "",
         provider: str = "human_mic",
         model: str = "human_mic",
         prompt: str = "",
@@ -2092,56 +2214,97 @@ class MovieContinuityDB:
         provider_handle: str = "",
         credits: int = 0,
     ) -> Dict[str, Any]:
-        """Insert a new audio take (e.g. human mic recording) and enforce single-lock per (shot_id, stem_type, language)."""
+        """Insert a new audio take and enforce single-lock per (shot_id, stem_type, language, cue_id)."""
         now = datetime.now(timezone.utc).isoformat()
         norm_model = _normalize_model_name(model)
         norm_prov = _infer_provider(norm_model, provider)
-        lang_norm = (language or "en").strip().lower()
+        lang_norm = (language or "").strip().lower()
         stem_norm = (stem_type or "DX").strip().upper()
+        if stem_norm == "DX":
+            lang_norm = lang_norm or "en"
+            eff_cue = (cue_id or "").strip()
+        else:
+            eff_cue = (cue_id or "").strip() or (Path(audio_path).stem if (audio_path or "").strip() else (provider_handle or stem_norm.lower()))
         with self._connect() as conn:
-            scene_id = "_".join(shot_id.split("_")[:2]) if "_" in shot_id else "SCENE_01"
-            idx_m = re.search(r"SHOT_(\d+)", shot_id, re.I)
-            shot_num = int(idx_m.group(1)) if idx_m else 1
-            conn.execute(
-                "INSERT OR IGNORE INTO scenes (scene_id, narrative_title, updated_at) VALUES (?, ?, ?)",
-                (scene_id, scene_id, now),
-            )
-            conn.execute(
-                "INSERT OR IGNORE INTO shots (shot_id, scene_id, shot_number, shot_type, updated_at) VALUES (?, ?, ?, 'video', ?)",
-                (shot_id, scene_id, shot_num, now),
-            )
+            if (audio_path or "").strip():
+                conflict = conn.execute(
+                    """
+                    SELECT id FROM audio_shots
+                    WHERE audio_path = ?
+                      AND NOT (shot_id = ? AND stem_type = ? AND COALESCE(language, '') = ? AND COALESCE(cue_id, '') = ?)
+                    """,
+                    (audio_path, shot_id, stem_norm, lang_norm, eff_cue),
+                ).fetchone()
+                if conflict:
+                    raise ValueError(f"Audio path '{audio_path}' is already owned by another audio_shots slot (id={conflict['id']}).")
+            existing_shot = conn.execute("SELECT scene_id FROM shots WHERE shot_id = ?", (shot_id,)).fetchone()
+            if existing_shot:
+                scene_id = existing_shot["scene_id"]
+            else:
+                scene_id = "_".join(shot_id.split("_")[:2]) if "_" in shot_id else "SCENE_01"
+                idx_m = re.search(r"SHOT_(\d+)", shot_id, re.I)
+                shot_num = int(idx_m.group(1)) if idx_m else 1
+                conn.execute(
+                    "INSERT OR IGNORE INTO scenes (scene_id, narrative_title, updated_at) VALUES (?, ?, ?)",
+                    (scene_id, scene_id, now),
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO shots (shot_id, scene_id, shot_number, shot_type, updated_at) VALUES (?, ?, ?, 'video', ?)",
+                    (shot_id, scene_id, shot_num, now),
+                )
             max_row = conn.execute(
-                "SELECT COALESCE(MAX(take_number), 0) AS m FROM audio_shots WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = ?",
-                (shot_id, stem_norm, lang_norm),
+                "SELECT COALESCE(MAX(take_number), 0) AS m FROM audio_shots WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = ? AND COALESCE(cue_id, '') = ?",
+                (shot_id, stem_norm, lang_norm, eff_cue),
             ).fetchone()
             next_take = int(max_row["m"]) + 1
             if approval_status == "locked":
                 conn.execute(
-                    "UPDATE audio_shots SET approval_status = 'approved' WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = ? AND approval_status = 'locked'",
-                    (shot_id, stem_norm, lang_norm),
+                    "UPDATE audio_shots SET approval_status = 'approved' WHERE shot_id = ? AND stem_type = ? AND COALESCE(language, '') = ? AND COALESCE(cue_id, '') = ? AND approval_status = 'locked'",
+                    (shot_id, stem_norm, lang_norm, eff_cue),
                 )
             has_audio = 1 if (audio_path or "").strip() else 0
             cur = conn.execute(
                 """
                 INSERT INTO audio_shots (
-                    shot_id, stem_type, language, take_number, provider, model, prompt,
+                    shot_id, stem_type, language, cue_id, take_number, provider, model, prompt,
                     audio_path, has_audio, provider_handle, credits, approval_status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (shot_id, stem_norm, lang_norm, next_take, norm_prov, norm_model, prompt, audio_path, has_audio, provider_handle, credits, approval_status, now),
+                (shot_id, stem_norm, lang_norm, eff_cue, next_take, norm_prov, norm_model, prompt, audio_path, has_audio, provider_handle, credits, approval_status, now),
             )
             row = dict(conn.execute("SELECT * FROM audio_shots WHERE id = ?", (cur.lastrowid,)).fetchone())
         return row
+
+    @staticmethod
+    def _annotate_canonical_slots(rows: List[Dict[str, Any]], key_fn, path_col: Optional[str] = None) -> None:
+        """Annotate each row with slot_key and is_canonical (single canonical take per slot: locked > highest approved)."""
+        groups: Dict[str, List[Dict[str, Any]]] = {}
+        for r in rows:
+            sk = key_fn(r)
+            r["slot_key"] = sk
+            r["is_canonical"] = False
+            groups.setdefault(sk, []).append(r)
+        for grp in groups.values():
+            pool = [r for r in grp if (not path_col or str(r.get(path_col) or "").strip())]
+            if not pool:
+                pool = grp
+            ordered = sorted(pool, key=lambda r: (int(r.get("take_number") or 1), int(r.get("id") or 0)))
+            locked = [r for r in ordered if r.get("approval_status") == "locked"]
+            approved = [r for r in ordered if r.get("approval_status") == "approved"]
+            winner = locked[-1] if locked else (approved[-1] if approved else None)
+            if winner is not None:
+                winner["is_canonical"] = True
 
     def query_dashboard(self, query: str = "", status_filter: str = "all") -> Dict[str, Any]:
         """Return full normalized DB snapshot + optional RAG search matches for the Studio DB Visualizer."""
         with self._connect() as conn:
             assets = [dict(r) for r in conn.execute("SELECT * FROM assets ORDER BY category, asset_id").fetchall()]
+            asset_takes = [dict(r) for r in conn.execute("SELECT * FROM asset_takes ORDER BY asset_id, take_number, id").fetchall()]
             scenes = [dict(r) for r in conn.execute("SELECT * FROM scenes ORDER BY scene_id").fetchall()]
             shots = [dict(r) for r in conn.execute("SELECT * FROM shots ORDER BY scene_id, shot_number, shot_id").fetchall()]
             image_shots = [dict(r) for r in conn.execute("SELECT * FROM image_shots ORDER BY shot_id, frame_role, take_number, id").fetchall()]
             video_shots = [dict(r) for r in conn.execute("SELECT * FROM video_shots ORDER BY shot_id, take_number, id").fetchall()]
-            audio_shots = [dict(r) for r in conn.execute("SELECT * FROM audio_shots ORDER BY shot_id, stem_type, take_number, id").fetchall()]
+            audio_shots = [dict(r) for r in conn.execute("SELECT * FROM audio_shots ORDER BY shot_id, stem_type, cue_id, take_number, id").fetchall()]
             video_refs = [
                 dict(r)
                 for r in conn.execute(
@@ -2184,8 +2347,18 @@ class MovieContinuityDB:
                 except Exception:
                     a["rejected_takes"] = []
 
+        self._annotate_canonical_slots(image_shots, lambda r: f"{r['shot_id']}:{r['frame_role']}", "image_path")
+        self._annotate_canonical_slots(video_shots, lambda r: str(r["shot_id"]), "video_path")
+        self._annotate_canonical_slots(
+            audio_shots,
+            lambda r: f"{r['shot_id']}:{(r.get('stem_type') or 'DX').upper()}:{(r.get('language') or '').lower()}:{(r.get('cue_id') or '')}",
+            "audio_path",
+        )
+        self._annotate_canonical_slots(asset_takes, lambda r: str(r["asset_id"]), "media_uri")
+
         if status_filter and status_filter != "all":
             assets = [a for a in assets if (a.get("approval_status") or "pending") == status_filter]
+            asset_takes = [at for at in asset_takes if (at.get("approval_status") or "pending") == status_filter]
             shots = [sh for sh in shots if (sh.get("approval_status") or "pending") == status_filter]
             image_shots = [im for im in image_shots if (im.get("approval_status") or "pending") == status_filter]
             video_shots = [vi for vi in video_shots if (vi.get("approval_status") or "pending") == status_filter]
@@ -2199,6 +2372,7 @@ class MovieContinuityDB:
         all_items = shots + image_shots + video_shots + audio_shots + assets
         stats = {
             "total_assets": len(assets),
+            "total_asset_takes": len(asset_takes),
             "total_scenes": len(scenes),
             "total_shots": len(shots),
             "total_image_shots": len(image_shots),
@@ -2218,6 +2392,7 @@ class MovieContinuityDB:
             "stats": stats,
             "credits_summary": credits_summary,
             "assets": assets,
+            "asset_takes": asset_takes,
             "scenes": scenes,
             "shots": shots,
             "image_shots": image_shots,
@@ -2226,6 +2401,211 @@ class MovieContinuityDB:
             "signals": signals,
             "search_results": search_results,
         }
+
+    def repair_db(self, dry_run: bool = False) -> Dict[str, Any]:
+        """Repair duplicate paths, colliding take_numbers, missing SFX cue_ids, junk assets, multi-canonical slots, and seed asset_takes."""
+        report: Dict[str, Any] = {
+            "database": str(self.db_path),
+            "dry_run": dry_run,
+            "backup_path": None,
+            "cue_ids_backfilled": 0,
+            "duplicate_paths_cleared": {"image_shots": 0, "video_shots": 0, "audio_shots": 0},
+            "take_numbers_renumbered": {"image_shots": 0, "video_shots": 0, "audio_shots": 0},
+            "junk_assets_merged": [],
+            "categories_normalized": 0,
+            "canonical_slots_resolved": {"image_shots": 0, "video_shots": 0, "audio_shots": 0},
+            "asset_takes_seeded": 0,
+            "indexes_created": False,
+        }
+        now = datetime.now(timezone.utc)
+        if not dry_run and self.db_path.exists():
+            backup = self.db_path.with_name(f"{self.db_path.stem}.backup-{now.strftime('%Y%m%d-%H%M%S')}{self.db_path.suffix}")
+            shutil.copy2(self.db_path, backup)
+            report["backup_path"] = str(backup)
+
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN")
+
+            # 1. Backfill cue_id on non-DX audio_shots
+            for au in conn.execute("SELECT id, stem_type, audio_path, provider_handle, cue_id FROM audio_shots").fetchall():
+                stem = (au["stem_type"] or "DX").upper()
+                if stem != "DX" and not (au["cue_id"] or "").strip():
+                    cue = Path(au["audio_path"]).stem if (au["audio_path"] or "").strip() else (au["provider_handle"] or stem.lower())
+                    conn.execute("UPDATE audio_shots SET cue_id = ? WHERE id = ?", (cue, au["id"]))
+                    report["cue_ids_backfilled"] += 1
+
+            # 2. Clear duplicate file paths on older/lower-ranked takes
+            status_rank = {"locked": 3, "approved": 2, "pending": 1, "rejected": 0}
+            for tbl, path_col in [("image_shots", "image_path"), ("video_shots", "video_path"), ("audio_shots", "audio_path")]:
+                dups = conn.execute(
+                    f"SELECT {path_col} AS p FROM {tbl} WHERE TRIM(COALESCE({path_col}, '')) != '' GROUP BY {path_col} HAVING COUNT(*) > 1"
+                ).fetchall()
+                for d in dups:
+                    rows = conn.execute(f"SELECT * FROM {tbl} WHERE {path_col} = ?", (d["p"],)).fetchall()
+                    ordered = sorted(
+                        rows,
+                        key=lambda r: (
+                            status_rank.get((r["approval_status"] or "pending").lower(), 0),
+                            int(r["take_number"] or 1),
+                            int(r["id"]),
+                        ),
+                    )
+                    keeper = ordered[-1]
+                    for loser in ordered[:-1]:
+                        note_add = f"file overwritten by take {keeper['take_number']}"
+                        prev_note = (loser["review_note"] or "").strip()
+                        new_note = f"{prev_note}\n{note_add}".strip() if note_add not in prev_note else prev_note
+                        if tbl == "audio_shots":
+                            conn.execute(
+                                "UPDATE audio_shots SET audio_path = '', has_audio = 0, approval_status = 'rejected', review_note = ? WHERE id = ?",
+                                (new_note, loser["id"]),
+                            )
+                        else:
+                            conn.execute(
+                                f"UPDATE {tbl} SET {path_col} = '', approval_status = 'rejected', review_note = ? WHERE id = ?",
+                                (new_note, loser["id"]),
+                            )
+                        report["duplicate_paths_cleared"][tbl] += 1
+
+            # 3. Renumber colliding take_numbers within each slot
+            slot_specs = [
+                ("image_shots", "shot_id, frame_role", lambda r: (r["shot_id"], r["frame_role"])),
+                ("video_shots", "shot_id", lambda r: (r["shot_id"],)),
+                ("audio_shots", "shot_id, stem_type, COALESCE(language, ''), COALESCE(cue_id, '')", lambda r: (r["shot_id"], (r["stem_type"] or "DX").upper(), (r["language"] or "").lower(), r["cue_id"] or "")),
+            ]
+            for tbl, _, key_fn in slot_specs:
+                rows = conn.execute(f"SELECT * FROM {tbl} ORDER BY take_number ASC, created_at ASC, id ASC").fetchall()
+                groups: Dict[Any, List[sqlite3.Row]] = {}
+                for r in rows:
+                    groups.setdefault(key_fn(r), []).append(r)
+                for grp in groups.values():
+                    takes = [int(r["take_number"] or 1) for r in grp]
+                    if len(takes) != len(set(takes)):
+                        for new_idx, r in enumerate(grp, start=1):
+                            if int(r["take_number"] or 1) != new_idx:
+                                conn.execute(f"UPDATE {tbl} SET take_number = ? WHERE id = ?", (new_idx, r["id"]))
+                                report["take_numbers_renumbered"][tbl] += 1
+
+            # 4. Normalize asset categories & merge junk path-named / duplicate assets
+            cat_map = {"characters": "character", "locations": "location", "props": "prop", "voices": "voice"}
+            for a in conn.execute("SELECT asset_id, category FROM assets").fetchall():
+                norm_cat = cat_map.get((a["category"] or "").strip().lower())
+                if norm_cat and norm_cat != a["category"]:
+                    conn.execute("UPDATE assets SET category = ? WHERE asset_id = ?", (norm_cat, a["asset_id"]))
+                    report["categories_normalized"] += 1
+
+            all_assets = conn.execute("SELECT * FROM assets").fetchall()
+            clean_assets = [a for a in all_assets if "/" not in a["asset_id"] and " " not in a["asset_id"] and "(" not in a["asset_id"]]
+            junk_assets = [a for a in all_assets if "/" in a["asset_id"] or " " in a["asset_id"] or "(" in a["asset_id"]]
+            for junk in junk_assets:
+                jid = junk["asset_id"]
+                target_id = None
+                paren_tag = re.search(r"\((@[a-zA-Z0-9_]+)\)", jid)
+                if paren_tag:
+                    t = paren_tag.group(1).lower()
+                    hit = next((c for c in clean_assets if (c["asset_tag"] or "").lower() == t or (c["flow_tag"] or "").lower() == t), None)
+                    if hit:
+                        target_id = hit["asset_id"]
+                if not target_id:
+                    stem = Path(junk["media_uri"] or jid).stem.lower()
+                    hit = next(
+                        (
+                            c for c in clean_assets
+                            if c["asset_id"].lower() == stem
+                            or (c["asset_tag"] or "").lstrip("@").lower() == stem
+                            or (c["media_uri"] and Path(c["media_uri"]).stem.lower() == stem)
+                        ),
+                        None,
+                    )
+                    if hit:
+                        target_id = hit["asset_id"]
+                if target_id and target_id != jid:
+                    for sa in conn.execute("SELECT id, shot_id, role FROM shot_assets WHERE asset_id = ?", (jid,)).fetchall():
+                        conn.execute("INSERT OR IGNORE INTO shot_assets (shot_id, asset_id, role) VALUES (?, ?, ?)", (sa["shot_id"], target_id, sa["role"]))
+                        conn.execute("DELETE FROM shot_assets WHERE id = ?", (sa["id"],))
+                    for ir in conn.execute("SELECT id, image_shot_id, input_role FROM image_shot_references WHERE asset_id = ?", (jid,)).fetchall():
+                        exists = conn.execute(
+                            "SELECT id FROM image_shot_references WHERE image_shot_id = ? AND input_role = ? AND asset_id = ?",
+                            (ir["image_shot_id"], ir["input_role"], target_id),
+                        ).fetchone()
+                        if exists:
+                            conn.execute("DELETE FROM image_shot_references WHERE id = ?", (ir["id"],))
+                        else:
+                            conn.execute("UPDATE image_shot_references SET asset_id = ? WHERE id = ?", (target_id, ir["id"]))
+                    for vr in conn.execute("SELECT id, video_shot_id, input_role FROM video_shot_references WHERE asset_id = ?", (jid,)).fetchall():
+                        exists = conn.execute(
+                            "SELECT id FROM video_shot_references WHERE video_shot_id = ? AND input_role = ? AND asset_id = ?",
+                            (vr["video_shot_id"], vr["input_role"], target_id),
+                        ).fetchone()
+                        if exists:
+                            conn.execute("DELETE FROM video_shot_references WHERE id = ?", (vr["id"],))
+                        else:
+                            conn.execute("UPDATE video_shot_references SET asset_id = ? WHERE id = ?", (target_id, vr["id"]))
+                    conn.execute("UPDATE signals SET target_id = ? WHERE target_table = 'asset' AND target_id = ?", (target_id, jid))
+                    conn.execute("DELETE FROM assets WHERE asset_id = ?", (jid,))
+                    report["junk_assets_merged"].append({"from": jid, "to": target_id})
+
+            # 5. Resolve multi-canonical slots (ensure single 'locked' winner when >1 approved/locked)
+            for tbl, _, key_fn in slot_specs:
+                rows = conn.execute(f"SELECT * FROM {tbl} ORDER BY take_number ASC, id ASC").fetchall()
+                groups = {}
+                for r in rows:
+                    groups.setdefault(key_fn(r), []).append(r)
+                for grp in groups.values():
+                    canon_pool = [r for r in grp if r["approval_status"] in ("approved", "locked")]
+                    if len(canon_pool) > 1:
+                        winner = max(
+                            canon_pool,
+                            key=lambda r: (1 if r["approval_status"] == "locked" else 0, int(r["take_number"] or 1), int(r["id"])),
+                        )
+                        if winner["approval_status"] != "locked":
+                            conn.execute(f"UPDATE {tbl} SET approval_status = 'locked' WHERE id = ?", (winner["id"],))
+                        for r in canon_pool:
+                            if r["id"] != winner["id"] and r["approval_status"] == "locked":
+                                conn.execute(f"UPDATE {tbl} SET approval_status = 'approved' WHERE id = ?", (r["id"],))
+                        report["canonical_slots_resolved"][tbl] += 1
+
+            # 6. Seed asset_takes for any asset without takes
+            for a in conn.execute("SELECT * FROM assets ORDER BY asset_id").fetchall():
+                existing_cnt = conn.execute("SELECT COUNT(*) AS c FROM asset_takes WHERE asset_id = ?", (a["asset_id"],)).fetchone()["c"]
+                if existing_cnt > 0:
+                    continue
+                takes_to_add: List[Tuple[str, str]] = []
+                try:
+                    rej = json.loads(a["rejected_takes_json"] or "[]")
+                except Exception:
+                    rej = []
+                for uri in rej:
+                    if isinstance(uri, str) and uri.strip() and uri.strip() != (a["media_uri"] or "").strip():
+                        takes_to_add.append((uri.strip(), "rejected"))
+                if (a["media_uri"] or "").strip() or (a["locking_prompt"] or "").strip():
+                    takes_to_add.append(((a["media_uri"] or "").strip(), a["approval_status"] or "pending"))
+                for t_idx, (uri, st) in enumerate(takes_to_add, start=1):
+                    conn.execute(
+                        """
+                        INSERT INTO asset_takes (
+                            asset_id, take_number, provider, model, prompt, media_uri,
+                            provider_handle, approval_status, created_at
+                        ) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?)
+                        """,
+                        (a["asset_id"], t_idx, a["provider"] or "", a["locking_prompt"] or "", uri, a["provider_handle"] or "", st, a["updated_at"] or now.isoformat()),
+                    )
+                    report["asset_takes_seeded"] += 1
+
+            if not dry_run:
+                self._ensure_v2_indexes(conn, strict=True)
+                report["indexes_created"] = True
+                conn.commit()
+            else:
+                conn.rollback()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+        return report
 
     @staticmethod
     def _build_credits_summary(
