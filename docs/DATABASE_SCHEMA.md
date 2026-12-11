@@ -169,3 +169,40 @@ erDiagram
 - **`video_shot_references`**: Junction table linking a `video_shots(id)` row (`ON DELETE CASCADE`) to any number of `image_shots(id)` and/or `assets(asset_id)` rows (`ON DELETE CASCADE`) with `input_role` (`first_frame | last_frame | reference_image | character_ref | location_plate | prop_ref`).
 - **`image_shot_references` & `image_shots.anchor_image_shot_id`**: FK links from `frame_N` to `frame_0` (`anchor_image_shot_id`) and from `image_shots(id)` to referenced `assets(asset_id)` / `image_shots(id)` (`ON DELETE CASCADE`).
 - **`shot_assets`**: Junction table linking `shots(shot_id)` to `assets(asset_id)` (`ON DELETE CASCADE`) by FK ID so `db-dependents` resolves asset → shot/image/video dependencies strictly by ID.
+
+## Take slots and canonical media
+
+SQLite view `media_take_slots` defines the identities shared by Studio, costs and exports:
+
+| Table | Independent slot |
+| --- | --- |
+| `asset_takes` | `asset_id` |
+| `image_shots` | `shot_id`, `frame_role` |
+| `video_shots` | `shot_id` |
+| `audio_shots` | `shot_id`, uppercase `stem_type`, lowercase `language`, `cue_id` |
+
+`asset_takes` retains each asset generation's take number, provider, model, prompt,
+media URI, handle, credits, approval, review note and metadata, with an `asset_id`
+foreign key to `assets`.
+
+`canonical_media_takes` selects one row per slot: highest numbered **locked** take,
+otherwise highest numbered **approved** take, using row ID as a deterministic
+tie-breaker. Empty media paths are never canonical. Pending/rejected takes and
+unrecorded dialogue placeholders remain history, not approved playback.
+Unique indexes protect take numbers, media paths and one lock per slot.
+
+`db-query` returns `slot_key` and `is_canonical` on every take, along with a
+`consistency` audit. Studio must consume those flags rather than infer identity,
+approval or version numbers from filenames. Scene suffixes such as `SCENE_03B`
+are valid identities. A filename's `__take7` need not equal its database take number.
+
+Dialogue languages and distinct SFX/MX/AMB cue IDs are independent slots, not
+retries of one another. Credit totals include asset takes; effective spend follows
+the same canonical row across provider/model rollups. A prompt-only audio
+placeholder does not count as a generated retry.
+
+`db-repair --dry-run` previews structural repairs without changing rows.
+Applied repairs use a SQLite backup, preserve historical rows and approvals,
+and normalize verified legacy project-prefixed paths. Missing historical prompts
+or generation references are reported as provenance warnings, never reconstructed
+from a newer shot plan or guessed from current canonical frames.

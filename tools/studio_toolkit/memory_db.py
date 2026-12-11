@@ -11,7 +11,6 @@ Zero external dependencies (Python standard library only).
 import json
 import math
 import re
-import shutil
 import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
@@ -142,9 +141,46 @@ class MovieContinuityDB:
             else:
                 self._create_v2_tables(conn)
                 self._ensure_v2_columns(conn)
+            self._ensure_take_views(conn)
             conn.commit()
         finally:
             conn.close()
+
+    @staticmethod
+    def _ensure_take_views(conn: sqlite3.Connection) -> None:
+        conn.executescript("""
+            CREATE VIEW IF NOT EXISTS media_take_slots AS
+            SELECT 'image_shots' AS table_name, id AS row_id,
+                   shot_id || ':' || frame_role AS slot_key,
+                   shot_id, take_number, approval_status, image_path AS media_path
+            FROM image_shots
+            UNION ALL
+            SELECT 'video_shots', id, shot_id, shot_id, take_number, approval_status, video_path
+            FROM video_shots
+            UNION ALL
+            SELECT 'audio_shots', id,
+                   shot_id || ':' || UPPER(COALESCE(stem_type, 'DX')) || ':' ||
+                   LOWER(COALESCE(language, '')) || ':' || COALESCE(cue_id, ''),
+                   shot_id, take_number, approval_status, audio_path
+            FROM audio_shots
+            UNION ALL
+            SELECT 'asset_takes', id, asset_id, NULL, take_number, approval_status, media_uri
+            FROM asset_takes;
+
+            CREATE VIEW IF NOT EXISTS canonical_media_takes AS
+            SELECT table_name, row_id, slot_key, shot_id, take_number, approval_status, media_path
+            FROM (
+                SELECT *, ROW_NUMBER() OVER (
+                    PARTITION BY table_name, slot_key
+                    ORDER BY CASE approval_status WHEN 'locked' THEN 0 ELSE 1 END,
+                             take_number DESC, row_id DESC
+                ) AS priority
+                FROM media_take_slots
+                WHERE approval_status IN ('locked', 'approved')
+                  AND TRIM(COALESCE(media_path, '')) != ''
+            )
+            WHERE priority = 1;
+        """)
 
     def _create_v2_tables(self, conn: sqlite3.Connection) -> None:
         conn.executescript(
@@ -448,6 +484,10 @@ class MovieContinuityDB:
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_audio_slot_take ON audio_shots(shot_id, stem_type, COALESCE(language, ''), COALESCE(cue_id, ''), take_number)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_audio_path ON audio_shots(audio_path) WHERE TRIM(COALESCE(audio_path, '')) != ''",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_asset_take ON asset_takes(asset_id, take_number)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_image_lock ON image_shots(shot_id, frame_role) WHERE approval_status = 'locked'",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_video_lock ON video_shots(shot_id) WHERE approval_status = 'locked'",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_audio_lock ON audio_shots(shot_id, UPPER(stem_type), LOWER(COALESCE(language, '')), COALESCE(cue_id, '')) WHERE approval_status = 'locked'",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_asset_lock ON asset_takes(asset_id) WHERE approval_status = 'locked'",
         ]
         for sql in stmts:
             try:
@@ -937,6 +977,11 @@ class MovieContinuityDB:
         metadata: Optional[Dict[str, Any]] = None,
     ) -> int:
         now = datetime.now(timezone.utc).isoformat()
+        stem_type = (stem_type or "DX").strip().upper()
+        language = (language or "").strip().lower()
+        cue_id = (cue_id or "").strip()
+        if stem_type != "DX" and not cue_id:
+            cue_id = Path(audio_path).stem if audio_path else provider_handle or stem_type.lower()
         model = _normalize_model_name(model)
         prov = _infer_provider(model, provider)
         existing = conn.execute(
@@ -957,6 +1002,7 @@ class MovieContinuityDB:
                     prompt = CASE WHEN ? != '' THEN ? ELSE prompt END,
                     provider_prompt = CASE WHEN ? != '' THEN ? ELSE provider_prompt END,
                     audio_path = CASE WHEN ? != '' THEN ? ELSE audio_path END,
+                    has_audio = CASE WHEN TRIM(COALESCE(NULLIF(?, ''), audio_path, '')) != '' THEN 1 ELSE 0 END,
                     provider_handle = CASE WHEN ? != '' THEN ? ELSE provider_handle END,
                     credits = CASE WHEN ? > 0 THEN ? ELSE credits END,
                     approval_status = COALESCE(?, approval_status),
@@ -966,7 +1012,7 @@ class MovieContinuityDB:
                 """,
                 (
                     prov, prov, model, model, prompt, prompt, provider_prompt, provider_prompt,
-                    audio_path, audio_path, provider_handle, provider_handle,
+                    audio_path, audio_path, audio_path, provider_handle, provider_handle,
                     credits, credits, approval_status, review_note, review_note,
                     meta_json, meta_json, existing["id"],
                 ),
@@ -1878,11 +1924,7 @@ class MovieContinuityDB:
                     (approval_status, review_note, media_uri, row_id),
                 )
                 updated = dict(conn.execute("SELECT * FROM asset_takes WHERE id = ?", (row_id,)).fetchone())
-                if updated["approval_status"] in ("locked", "approved") and updated["media_uri"]:
-                    conn.execute(
-                        "UPDATE assets SET media_uri = ?, approval_status = ?, updated_at = ? WHERE asset_id = ?",
-                        (updated["media_uri"], updated["approval_status"], now, row["asset_id"]),
-                    )
+                self._sync_asset_take(conn, row["asset_id"], now)
                 return updated
 
             if record_type == "asset":
@@ -1903,9 +1945,40 @@ class MovieContinuityDB:
                     """,
                     (approval_status, review_note, rej_json, media_uri, now, row["asset_id"]),
                 )
+                if media_uri is not None or approval_status is not None:
+                    uri = media_uri if media_uri is not None else row["media_uri"]
+                    take = conn.execute(
+                        "SELECT id FROM asset_takes WHERE asset_id = ? AND media_uri = ? ORDER BY take_number DESC LIMIT 1",
+                        (row["asset_id"], uri),
+                    ).fetchone()
+                    if take:
+                        if approval_status == "locked":
+                            conn.execute("UPDATE asset_takes SET approval_status = 'approved' WHERE asset_id = ? AND approval_status = 'locked'", (row["asset_id"],))
+                        conn.execute(
+                            "UPDATE asset_takes SET approval_status = COALESCE(?, approval_status), review_note = COALESCE(?, review_note) WHERE id = ?",
+                            (approval_status, review_note, take["id"]),
+                        )
+                        self._sync_asset_take(conn, row["asset_id"], now)
                 return dict(conn.execute("SELECT * FROM assets WHERE asset_id = ?", (row["asset_id"],)).fetchone())
 
         raise ValueError(f"Unsupported record_type: {record_type}")
+
+    @staticmethod
+    def _sync_asset_take(conn: sqlite3.Connection, asset_id: str, now: str) -> None:
+        canonical = conn.execute(
+            """SELECT t.* FROM asset_takes t JOIN canonical_media_takes c
+               ON c.table_name = 'asset_takes' AND c.row_id = t.id WHERE t.asset_id = ?""",
+            (asset_id,),
+        ).fetchone()
+        if canonical:
+            conn.execute(
+                """UPDATE assets SET media_uri = ?, approval_status = ?, provider = ?, provider_handle = ?,
+                   locking_prompt = ?, updated_at = ? WHERE asset_id = ?""",
+                (canonical["media_uri"], canonical["approval_status"], canonical["provider"],
+                 canonical["provider_handle"], canonical["prompt"], now, asset_id),
+            )
+        else:
+            conn.execute("UPDATE assets SET approval_status = 'pending', updated_at = ? WHERE asset_id = ?", (now, asset_id))
 
     def find_dependents(self, target_table: str, target_id: str) -> List[Dict[str, Any]]:
         """
@@ -2286,8 +2359,6 @@ class MovieContinuityDB:
             groups.setdefault(sk, []).append(r)
         for grp in groups.values():
             pool = [r for r in grp if (not path_col or str(r.get(path_col) or "").strip())]
-            if not pool:
-                pool = grp
             ordered = sorted(pool, key=lambda r: (int(r.get("take_number") or 1), int(r.get("id") or 0)))
             locked = [r for r in ordered if r.get("approval_status") == "locked"]
             approved = [r for r in ordered if r.get("approval_status") == "approved"]
@@ -2305,6 +2376,11 @@ class MovieContinuityDB:
             image_shots = [dict(r) for r in conn.execute("SELECT * FROM image_shots ORDER BY shot_id, frame_role, take_number, id").fetchall()]
             video_shots = [dict(r) for r in conn.execute("SELECT * FROM video_shots ORDER BY shot_id, take_number, id").fetchall()]
             audio_shots = [dict(r) for r in conn.execute("SELECT * FROM audio_shots ORDER BY shot_id, stem_type, cue_id, take_number, id").fetchall()]
+            slot_rows = [dict(r) for r in conn.execute(
+                """SELECT s.*, c.row_id IS NOT NULL AS is_canonical
+                   FROM media_take_slots s LEFT JOIN canonical_media_takes c
+                     ON s.table_name = c.table_name AND s.row_id = c.row_id"""
+            )]
             video_refs = [
                 dict(r)
                 for r in conn.execute(
@@ -2318,12 +2394,23 @@ class MovieContinuityDB:
                     """
                 ).fetchall()
             ]
+            image_refs = [dict(r) for r in conn.execute(
+                """SELECT r.*, img.image_path AS ref_image_path, ast.asset_tag AS ref_asset_tag
+                   FROM image_shot_references r
+                   LEFT JOIN image_shots img ON r.ref_image_shot_id = img.id
+                   LEFT JOIN assets ast ON r.asset_id = ast.asset_id ORDER BY r.image_shot_id, r.id"""
+            )]
 
         refs_by_video: Dict[int, List[Dict[str, Any]]] = {}
         for ref in video_refs:
             refs_by_video.setdefault(ref["video_shot_id"], []).append(ref)
         for v in video_shots:
             v["references"] = refs_by_video.get(v["id"], [])
+        refs_by_image: Dict[int, List[Dict[str, Any]]] = {}
+        for ref in image_refs:
+            refs_by_image.setdefault(ref["image_shot_id"], []).append(ref)
+        for image in image_shots:
+            image["references"] = refs_by_image.get(image["id"], [])
 
         shots_by_scene: Dict[str, List[str]] = {}
         for sh in shots:
@@ -2347,14 +2434,13 @@ class MovieContinuityDB:
                 except Exception:
                     a["rejected_takes"] = []
 
-        self._annotate_canonical_slots(image_shots, lambda r: f"{r['shot_id']}:{r['frame_role']}", "image_path")
-        self._annotate_canonical_slots(video_shots, lambda r: str(r["shot_id"]), "video_path")
-        self._annotate_canonical_slots(
-            audio_shots,
-            lambda r: f"{r['shot_id']}:{(r.get('stem_type') or 'DX').upper()}:{(r.get('language') or '').lower()}:{(r.get('cue_id') or '')}",
-            "audio_path",
-        )
-        self._annotate_canonical_slots(asset_takes, lambda r: str(r["asset_id"]), "media_uri")
+        slot_lookup = {(r["table_name"], r["row_id"]): r for r in slot_rows}
+        for table, rows in (("image_shots", image_shots), ("video_shots", video_shots),
+                            ("audio_shots", audio_shots), ("asset_takes", asset_takes)):
+            for row in rows:
+                slot = slot_lookup[(table, row["id"])]
+                row["slot_key"] = slot["slot_key"]
+                row["is_canonical"] = bool(slot["is_canonical"])
 
         if status_filter and status_filter != "all":
             assets = [a for a in assets if (a.get("approval_status") or "pending") == status_filter]
@@ -2385,12 +2471,17 @@ class MovieContinuityDB:
             "pending": sum(1 for x in all_items if (x.get("approval_status") or "pending") == "pending"),
         }
 
-        credits_summary = self._build_credits_summary(image_shots, video_shots, audio_shots)
+        credits_summary = self._build_credits_summary(image_shots, video_shots, audio_shots, asset_takes)
+        consistency = self._audit_take_consistency({
+            "image_shots": image_shots, "video_shots": video_shots,
+            "audio_shots": audio_shots, "asset_takes": asset_takes,
+        })
 
         return {
             "database_path": str(self.db_path),
             "stats": stats,
             "credits_summary": credits_summary,
+            "consistency": consistency,
             "assets": assets,
             "asset_takes": asset_takes,
             "scenes": scenes,
@@ -2401,6 +2492,41 @@ class MovieContinuityDB:
             "signals": signals,
             "search_results": search_results,
         }
+
+    def _audit_take_consistency(self, tables: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
+        issues: List[Dict[str, Any]] = []
+        paths = {"image_shots": "image_path", "video_shots": "video_path",
+                 "audio_shots": "audio_path", "asset_takes": "media_uri"}
+        for table, rows in tables.items():
+            seen = set()
+            for row in rows:
+                slot = row.get("slot_key", "")
+                identity = (slot, row["take_number"])
+                def issue(code, message, severity="warning"):
+                    issues.append({"table": table, "id": row["id"], "slot_key": slot,
+                                   "code": code, "severity": severity, "message": message})
+                if identity in seen:
+                    issue("duplicate_take", "Duplicate take number within a slot.", "error")
+                seen.add(identity)
+                uri = str(row.get(paths[table]) or "").strip()
+                if row["take_number"] < 1:
+                    issue("invalid_take", "Take numbers must be positive.", "error")
+                if uri and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", uri):
+                    if not (self.db_path.parent / uri).is_file():
+                        issue("missing_media", f"Media file is unavailable: {uri}", "error" if row.get("is_canonical") else "warning")
+                if row.get("is_canonical") and not str(row.get("prompt") or "").strip():
+                    issue("missing_prompt", "The original generation prompt was not recorded.")
+                if table == "video_shots" and row.get("is_canonical"):
+                    mode = row.get("conditioning_mode")
+                    if not mode:
+                        issue("unknown_conditioning", "The original conditioning mode was not recorded.")
+                    if mode in ("start_end_frames", "start_frame_only"):
+                        if not row.get("first_image_shot_id") and not row.get("first_frame_path"):
+                            issue("missing_first_frame", "The generated video's original start-frame reference was not recorded.")
+                        if mode == "start_end_frames" and not row.get("last_image_shot_id") and not row.get("last_frame_path"):
+                            issue("missing_last_frame", "The generated video's original end-frame reference was not recorded.")
+        return {"errors": sum(i["severity"] == "error" for i in issues),
+                "warnings": sum(i["severity"] == "warning" for i in issues), "issues": issues}
 
     def repair_db(self, dry_run: bool = False) -> Dict[str, Any]:
         """Repair duplicate paths, colliding take_numbers, missing SFX cue_ids, junk assets, multi-canonical slots, and seed asset_takes."""
@@ -2415,17 +2541,45 @@ class MovieContinuityDB:
             "categories_normalized": 0,
             "canonical_slots_resolved": {"image_shots": 0, "video_shots": 0, "audio_shots": 0},
             "asset_takes_seeded": 0,
+            "paths_normalized": 0,
+            "asset_tags_normalized": 0,
+            "unresolved_asset_tags": [],
             "indexes_created": False,
         }
         now = datetime.now(timezone.utc)
         if not dry_run and self.db_path.exists():
             backup = self.db_path.with_name(f"{self.db_path.stem}.backup-{now.strftime('%Y%m%d-%H%M%S')}{self.db_path.suffix}")
-            shutil.copy2(self.db_path, backup)
+            with self._connect() as source, sqlite3.connect(backup) as dest:
+                source.backup(dest)
             report["backup_path"] = str(backup)
 
         conn = self._connect()
         try:
             conn.execute("BEGIN")
+
+            # Legacy imports sometimes retained the old project folder prefix.
+            for table, path_col in (("image_shots", "image_path"), ("video_shots", "video_path"),
+                                    ("audio_shots", "audio_path"), ("asset_takes", "media_uri")):
+                for row in conn.execute(f"SELECT id, {path_col} AS path FROM {table}").fetchall():
+                    raw = row["path"] or ""
+                    parts = Path(raw).parts
+                    if "assets" not in parts or raw.startswith("assets/"):
+                        continue
+                    relative = Path(*parts[parts.index("assets"):]).as_posix()
+                    if not (self.db_path.parent / relative).is_file():
+                        continue
+                    conflict = conn.execute(
+                        f"SELECT id FROM {table} WHERE {path_col} = ? AND id != ?", (relative, row["id"])
+                    ).fetchone()
+                    if conflict:
+                        conn.execute(
+                            f"UPDATE {table} SET {path_col} = '', review_note = "
+                            "COALESCE(review_note, '') || ? WHERE id = ?",
+                            (f"\nLegacy path alias {raw}; media retained on row {conflict['id']}.", row["id"]),
+                        )
+                    else:
+                        conn.execute(f"UPDATE {table} SET {path_col} = ? WHERE id = ?", (relative, row["id"]))
+                    report["paths_normalized"] += 1
 
             # 1. Backfill cue_id on non-DX audio_shots
             for au in conn.execute("SELECT id, stem_type, audio_path, provider_handle, cue_id FROM audio_shots").fetchall():
@@ -2458,12 +2612,12 @@ class MovieContinuityDB:
                         new_note = f"{prev_note}\n{note_add}".strip() if note_add not in prev_note else prev_note
                         if tbl == "audio_shots":
                             conn.execute(
-                                "UPDATE audio_shots SET audio_path = '', has_audio = 0, approval_status = 'rejected', review_note = ? WHERE id = ?",
+                                "UPDATE audio_shots SET audio_path = '', has_audio = 0, review_note = ? WHERE id = ?",
                                 (new_note, loser["id"]),
                             )
                         else:
                             conn.execute(
-                                f"UPDATE {tbl} SET {path_col} = '', approval_status = 'rejected', review_note = ? WHERE id = ?",
+                                f"UPDATE {tbl} SET {path_col} = '', review_note = ? WHERE id = ?",
                                 (new_note, loser["id"]),
                             )
                         report["duplicate_paths_cleared"][tbl] += 1
@@ -2546,6 +2700,51 @@ class MovieContinuityDB:
                     conn.execute("DELETE FROM assets WHERE asset_id = ?", (jid,))
                     report["junk_assets_merged"].append({"from": jid, "to": target_id})
 
+            assets = {a["asset_id"]: a for a in conn.execute("SELECT * FROM assets")}
+            aliases: Dict[str, set] = {}
+            for asset_id, asset in assets.items():
+                for alias in (asset_id, asset["asset_tag"], asset["flow_tag"], asset["name"]):
+                    if alias:
+                        aliases.setdefault(alias.strip().lstrip("@").lower(), set()).add(asset_id)
+
+            def normalize_tag(value, shot_id, field):
+                matches = aliases.get(value.strip().lstrip("@").lower(), set())
+                if len(matches) == 1:
+                    asset = assets[next(iter(matches))]
+                    tag = asset["asset_tag"] or asset["flow_tag"]
+                    if tag:
+                        if tag != value:
+                            report["asset_tags_normalized"] += 1
+                        return tag
+                report["unresolved_asset_tags"].append(
+                    {"shot_id": shot_id, "field": field, "value": value,
+                     "reason": "ambiguous" if len(matches) > 1 else "unregistered"}
+                )
+                return value
+
+            for shot in conn.execute("SELECT * FROM shots").fetchall():
+                updates = {}
+                for field in ("location_tag", "character_tags_json", "prop_tags_json"):
+                    raw = shot[field]
+                    if field == "location_tag":
+                        normalized = normalize_tag(raw, shot["shot_id"], field) if raw else raw
+                    else:
+                        values = json.loads(raw or "[]")
+                        normalized = json.dumps(
+                            [normalize_tag(value, shot["shot_id"], field) for value in values],
+                            ensure_ascii=False,
+                        )
+                        if json.loads(normalized) == values:
+                            continue
+                    if normalized != raw:
+                        updates[field] = normalized
+                if updates:
+                    conn.execute(
+                        f"UPDATE shots SET {', '.join(f'{field} = ?' for field in updates)} WHERE shot_id = ?",
+                        (*updates.values(), shot["shot_id"]),
+                    )
+                    self.rebuild_shot_searchable_text(conn, shot["shot_id"])
+
             # 5. Resolve multi-canonical slots (ensure single 'locked' winner when >1 approved/locked)
             for tbl, _, key_fn in slot_specs:
                 rows = conn.execute(f"SELECT * FROM {tbl} ORDER BY take_number ASC, id ASC").fetchall()
@@ -2553,7 +2752,7 @@ class MovieContinuityDB:
                 for r in rows:
                     groups.setdefault(key_fn(r), []).append(r)
                 for grp in groups.values():
-                    canon_pool = [r for r in grp if r["approval_status"] in ("approved", "locked")]
+                    canon_pool = [r for r in grp if r["approval_status"] == "locked"]
                     if len(canon_pool) > 1:
                         winner = max(
                             canon_pool,
@@ -2612,6 +2811,7 @@ class MovieContinuityDB:
         image_shots: List[Dict[str, Any]],
         video_shots: List[Dict[str, Any]],
         audio_shots: List[Dict[str, Any]],
+        asset_takes: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Compute exact per-stage and per-item credit rollups from actual take rows."""
         generations: Dict[str, int] = {}
@@ -2632,16 +2832,13 @@ class MovieContinuityDB:
                 return
             take_credits = [max(0, int(r.get("credits") or 0)) for r in rows]
             total_gen = sum(take_credits)
-            # Pick the active (locked/approved) take, falling back to latest take
-            active = next(
-                (r for r in reversed(rows) if r.get("approval_status") in ("locked", "approved")),
-                rows[-1],
-            )
-            active_credits = max(0, int(active.get("credits") or 0))
-            wasted = max(0, total_gen - active_credits) if len(rows) > 1 else 0
-            regens = max(0, len(rows) - 1)
-            model = str(active.get("model") or "").strip()
-            provider = _infer_provider(model, str(active.get("provider") or "").strip()) or "google_flow"
+            active = next((r for r in rows if r.get("is_canonical")), None)
+            display = active or rows[-1]
+            active_credits = max(0, int(active.get("credits") or 0)) if active else 0
+            wasted = max(0, total_gen - active_credits)
+            regens = sum(1 for r in rows if r.get("_is_regen"))
+            model = str(display.get("model") or "").strip()
+            provider = _infer_provider(model, str(display.get("provider") or "").strip()) or "unknown"
 
             generations[gen_key] = total_gen
             stages[stage_key] += total_gen
@@ -2657,6 +2854,33 @@ class MovieContinuityDB:
             if model:
                 entry["model"] = model
             details[gen_key] = entry
+
+        tables = [
+            (image_shots, lambda r: f"{r['shot_id']}:{r['frame_role']}", "image_path"),
+            (video_shots, lambda r: str(r["shot_id"]), "video_path"),
+            (audio_shots, lambda r: f"{r['shot_id']}:{(r.get('stem_type') or 'DX').upper()}:{(r.get('language') or '').lower()}:{r.get('cue_id') or ''}", "audio_path"),
+            (asset_takes or [], lambda r: str(r["asset_id"]), "media_uri"),
+        ]
+        normalized = []
+        for rows, key_fn, path_col in tables:
+            copied = [dict(r) for r in rows]
+            MovieContinuityDB._annotate_canonical_slots(copied, key_fn, path_col)
+            for r in copied:
+                r["_generated"] = bool(r.get(path_col) or r.get("provider_handle") or r.get("credits"))
+                if str(r.get("provider") or "").lower() in ("human_mic", "local", "kokoro"):
+                    r["credits"] = 0
+            generated_slots = set()
+            for r in sorted(copied, key=lambda r: (r.get("take_number") or 1, r["id"])):
+                r["_is_regen"] = r["_generated"] and r["slot_key"] in generated_slots
+                if r["_generated"]:
+                    generated_slots.add(r["slot_key"])
+            normalized.append(copied)
+        image_shots, video_shots, audio_shots, asset_rows = normalized
+        asset_groups: Dict[str, List[Dict[str, Any]]] = {}
+        for a in asset_rows:
+            asset_groups.setdefault(f"plate:{a['asset_id']}", []).append(a)
+        for gk, rows in asset_groups.items():
+            _summarize_group(gk, "stage2Plates", rows)
 
         kf_groups: Dict[str, List[Dict[str, Any]]] = {}
         for im in image_shots:
@@ -2678,7 +2902,7 @@ class MovieContinuityDB:
             if prov in ("human_mic", "local", "kokoro"):
                 a = {**a, "credits": 0}
             stem = str(a.get("stem_type") or "DX").upper()
-            aud_groups.setdefault(f"audio:{a['shot_id']}:{stem}", []).append(a)
+            aud_groups.setdefault(f"audio:{a['slot_key']}", []).append(a)
         for gk, rows in aud_groups.items():
             _summarize_group(gk, "stage5Audio", rows)
 
@@ -2688,41 +2912,43 @@ class MovieContinuityDB:
 
         def _collect_take_rows(media_type: str, rows: List[Dict[str, Any]]) -> None:
             for r in rows:
+                if not r["_generated"]:
+                    continue
                 model = _normalize_model_name(str(r.get("model") or "").strip()) or media_type
-                prov = _infer_provider(model, str(r.get("provider") or "").strip()) or "google_flow"
+                prov = _infer_provider(model, str(r.get("provider") or "").strip()) or "unknown"
                 cr = 0 if prov in ("human_mic", "local", "kokoro") else max(0, int(r.get("credits") or 0))
-                if media_type == "Image":
+                if "asset_id" in r:
+                    gen_key = f"plate:{r['asset_id']}"
+                elif media_type == "Image":
                     role_suffix = "FN" if (r.get("frame_role") or "").lower() == "frame_n" else "F0"
                     gen_key = f"kf:{r['shot_id']}:{role_suffix}"
                 elif media_type == "Video":
                     gen_key = f"video:{r['shot_id']}"
                 else:
                     stem = str(r.get("stem_type") or "DX").upper()
-                    gen_key = f"audio:{r['shot_id']}:{stem}"
+                    gen_key = f"audio:{r['slot_key']}"
 
                 grp = provider_shot_groups.setdefault(
                     (prov, gen_key),
                     {"provider": prov, "genKey": gen_key, "mediaType": media_type, "takes": []},
                 )
-                grp["takes"].append({"model": model, "credits": cr, "approval_status": r.get("approval_status")})
+                grp["takes"].append({"model": model, "credits": cr, "is_canonical": r["is_canonical"], "_is_regen": r["_is_regen"]})
 
         _collect_take_rows("Image", image_shots)
         _collect_take_rows("Video", video_shots)
         _collect_take_rows("Audio", audio_shots)
+        _collect_take_rows("Image", asset_rows)
 
         provider_acc: Dict[str, Dict[str, Any]] = {}
         for (prov, gen_key), grp in provider_shot_groups.items():
             takes = grp["takes"]
             media_type = grp["mediaType"]
             count = len(takes)
-            regens = max(0, count - 1)
+            regens = sum(1 for t in takes if t["_is_regen"])
             total_gen = sum(t["credits"] for t in takes)
-            active = next(
-                (t for t in reversed(takes) if t["approval_status"] in ("locked", "approved")),
-                takes[-1],
-            )
-            active_credits = active["credits"]
-            wasted = max(0, total_gen - active_credits) if count > 1 else 0
+            active = next((t for t in takes if t["is_canonical"]), None)
+            active_credits = active["credits"] if active else 0
+            wasted = max(0, total_gen - active_credits)
             effective = max(0, total_gen - wasted)
 
             p_entry = provider_acc.setdefault(
@@ -2738,7 +2964,7 @@ class MovieContinuityDB:
                 {
                     "genKey": gen_key,
                     "mediaType": media_type,
-                    "model": active["model"],
+                    "model": (active or takes[-1])["model"],
                     "count": count,
                     "regens": regens,
                     "effective": effective,
@@ -2759,14 +2985,11 @@ class MovieContinuityDB:
                 )
                 m_count = len(m_takes)
                 m_total = sum(t["credits"] for t in m_takes)
-                m_active = next(
-                    (t for t in reversed(m_takes) if t["approval_status"] in ("locked", "approved")),
-                    m_takes[-1],
-                )
-                m_wasted = max(0, m_total - m_active["credits"]) if m_count > 1 else 0
+                m_active = next((t for t in m_takes if t["is_canonical"]), None)
+                m_wasted = max(0, m_total - (m_active["credits"] if m_active else 0))
                 m_effective = max(0, m_total - m_wasted)
                 m_entry["count"] += m_count
-                m_entry["regens"] += max(0, m_count - 1)
+                m_entry["regens"] += sum(1 for t in m_takes if t["_is_regen"])
                 m_entry["total"] += m_total
                 m_entry["effective"] += m_effective
                 m_entry["wasted"] += m_wasted
@@ -2832,6 +3055,14 @@ class MovieContinuityDB:
             shots = [dict(r) for r in conn.execute("SELECT * FROM shots ORDER BY scene_id, shot_number").fetchall()]
             imgs = [dict(r) for r in conn.execute("SELECT * FROM image_shots").fetchall()]
             vids = [dict(r) for r in conn.execute("SELECT * FROM video_shots").fetchall()]
+            canonical_video_ids = {r["row_id"] for r in conn.execute(
+                "SELECT row_id FROM canonical_media_takes WHERE table_name = 'video_shots'"
+            )}
+            for row in conn.execute("PRAGMA foreign_key_check"):
+                errors.append(f"[{row[0]}] Broken foreign key on row {row[1]} referencing {row[2]}.")
+            for row in conn.execute("PRAGMA integrity_check"):
+                if row[0] != "ok":
+                    errors.append(f"[sqlite] {row[0]}")
 
         seen_tags: Dict[str, str] = {}
         for a in assets:
@@ -2868,7 +3099,7 @@ class MovieContinuityDB:
                 errors.append(f"[shots] '{sid}' location_tag '{loc}' must start with '@'.")
             dur = sh.get("duration_seconds")
             shot_vids = vids_by_shot.get(sid, [])
-            active_vid = next((v for v in reversed(shot_vids) if v.get("approval_status") in ("locked", "approved")), None)
+            active_vid = next((v for v in shot_vids if v["id"] in canonical_video_ids), None)
             ceiling = 10.0
             if active_vid and active_vid.get("model"):
                 m_low = str(active_vid["model"]).lower()
@@ -2884,6 +3115,10 @@ class MovieContinuityDB:
                 if v.get("approval_status") in ("approved", "locked") and not (v.get("prompt") or "").strip():
                     warnings.append(f"[video_shots] '{sid}' (take {v.get('take_number')}) is {v.get('approval_status')} with empty prompt.")
 
+        audit = self.query_dashboard()["consistency"]
+        for issue in audit["issues"]:
+            text = f"[{issue['table']}] #{issue['id']} ({issue['slot_key']}): {issue['message']}"
+            (errors if issue["severity"] == "error" else warnings).append(text)
         return {
             "valid": len(errors) == 0,
             "errors": errors,
@@ -2906,6 +3141,9 @@ class MovieContinuityDB:
             imgs = [dict(r) for r in conn.execute("SELECT * FROM image_shots ORDER BY shot_id, frame_role, take_number").fetchall()]
             vids = [dict(r) for r in conn.execute("SELECT * FROM video_shots ORDER BY shot_id, take_number").fetchall()]
             auds = [dict(r) for r in conn.execute("SELECT * FROM audio_shots ORDER BY shot_id, stem_type, take_number").fetchall()]
+            canonical_ids = {}
+            for r in conn.execute("SELECT table_name, row_id FROM canonical_media_takes"):
+                canonical_ids.setdefault(r["table_name"], set()).add(r["row_id"])
 
         cat_map = {
             "character": "characters",
@@ -2942,6 +3180,8 @@ class MovieContinuityDB:
 
         imgs_by_shot: Dict[str, Dict[str, Dict[str, Any]]] = {}
         for im in imgs:
+            if im["id"] not in canonical_ids.get("image_shots", set()):
+                continue
             role = im.get("frame_role") or "frame_0"
             prev = imgs_by_shot.setdefault(im["shot_id"], {}).get(role)
             if prev is None or im.get("approval_status") in ("locked", "approved"):
@@ -2949,6 +3189,8 @@ class MovieContinuityDB:
 
         vids_by_shot: Dict[str, Dict[str, Any]] = {}
         for v in vids:
+            if v["id"] not in canonical_ids.get("video_shots", set()):
+                continue
             prev = vids_by_shot.get(v["shot_id"])
             if prev is None or v.get("approval_status") in ("locked", "approved"):
                 vids_by_shot[v["shot_id"]] = v
@@ -3003,6 +3245,8 @@ class MovieContinuityDB:
 
         dialogue_lines = []
         for au in auds:
+            if au["id"] not in canonical_ids.get("audio_shots", set()):
+                continue
             if (au.get("stem_type") or "DX").upper() == "DX":
                 dialogue_lines.append({
                     "line_id": f"{au['shot_id']}_t{au.get('take_number', 1)}",
