@@ -1437,6 +1437,15 @@ class MovieContinuityDB:
                                 self.link_shot_asset(conn, shot_id, aid, "reference")
                 conn.execute("UPDATE shots SET updated_at = ? WHERE shot_id = ?", (now, shot_id))
                 result = {"updated": True, "type": "shot", "shot_id": shot_id}
+                warnings = []
+                if start_frame_uri is not None and not (start_prompt or frame_fallback_prompt):
+                    warnings.append("frame_0 take saved without its prompt; pass --start-prompt with the exact prompt sent")
+                if end_frame_uri is not None and not (end_prompt or frame_fallback_prompt):
+                    warnings.append("frame_N take saved without its prompt; pass --end-prompt with the exact prompt sent")
+                if chosen_video is not None and not prompt:
+                    warnings.append("video take saved without its prompt; pass --prompt with the exact prompt sent")
+                if warnings:
+                    result["warnings"] = warnings
             elif asset_id:
                 aid = self._resolve_asset_id(conn, asset_id)
                 row = conn.execute("SELECT * FROM assets WHERE asset_id = ?", (aid,)).fetchone() if aid else None
@@ -2255,9 +2264,36 @@ class MovieContinuityDB:
                     "shot": ("shots", "shot_id"),
                     "asset": ("assets", "asset_id"),
                 }.get(sig["target_table"])
+                key_val = None
                 if target:
                     table, key = target
                     key_val = int(sig["target_id"]) if key == "id" else sig["target_id"]
+                if sig["target_table"] == "shot":
+                    # Shot targets may point at a keyframe (SHOT_frame_0 / SHOT_frame_N__take2):
+                    # save the note on the image take that was active when the signal was sent.
+                    m = re.match(r"^(.+?)_frame_([0Nn])(?:__take(\d+))?$", str(sig["target_id"]))
+                    if m:
+                        base, role, take = m.group(1), f"frame_{m.group(2).upper()}", m.group(3)
+                        if take:
+                            img = conn.execute(
+                                "SELECT id FROM image_shots WHERE shot_id = ? AND frame_role = ? AND take_number = ?",
+                                (base, role, int(take)),
+                            ).fetchone()
+                        else:
+                            # Latest take that already existed when the signal was created.
+                            img = conn.execute(
+                                """
+                                SELECT id FROM image_shots WHERE shot_id = ? AND frame_role = ?
+                                ORDER BY (COALESCE(created_at, '') <= ?) DESC, take_number DESC LIMIT 1
+                                """,
+                                (base, role, sig["created_at"] or ""),
+                            ).fetchone()
+                        if img:
+                            table, key, key_val = "image_shots", "id", int(img["id"])
+                        else:
+                            table, key, key_val = "shots", "shot_id", base
+                        target = (table, key)
+                if target:
                     cur = conn.execute(
                         f"""
                         UPDATE {table} SET review_note = CASE

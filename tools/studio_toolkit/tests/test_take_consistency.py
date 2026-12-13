@@ -137,6 +137,27 @@ class TakeConsistencyTests(unittest.TestCase):
             self.assertIn("@char_tafeeda", row["searchable_text"])
         self.assertEqual(self.db.repair_db(dry_run=True)["asset_tags_normalized"], 0)
 
+    def test_frame_signal_note_lands_on_take_active_when_signal_was_sent(self):
+        self.db.link_media(shot_id=self.shot, start_frame_uri="assets/f0.jpeg", start_prompt="take one prompt")
+        sig = self.db.add_signal("shot", f"{self.shot}_frame_0", instruction="Remove the blue mug")
+        self.db.link_media(shot_id=self.shot, start_frame_uri="assets/f0__take2.jpeg", start_prompt="take two prompt")
+        out = self.db.delete_signal(sig["id"])
+        self.assertTrue(out["review_note_saved"])
+        with self.db._connect() as conn:
+            rows = conn.execute(
+                "SELECT take_number, prompt, review_note FROM image_shots WHERE shot_id = ? ORDER BY take_number",
+                (self.shot,),
+            ).fetchall()
+        self.assertEqual([r["prompt"] for r in rows], ["take one prompt", "take two prompt"])
+        self.assertEqual(rows[0]["review_note"], "[regenerate] Remove the blue mug")
+        self.assertFalse(rows[1]["review_note"])
+
+    def test_link_media_warns_when_take_has_no_prompt(self):
+        out = self.db.link_media(shot_id=self.shot, start_frame_uri="assets/f0.jpeg", video_uri="assets/v.mp4")
+        self.assertEqual(len(out["warnings"]), 2)
+        out = self.db.link_media(shot_id=self.shot, video_uri="assets/v2.mp4", prompt="video prompt")
+        self.assertNotIn("warnings", out)
+
 
 if __name__ == "__main__":
     unittest.main()
