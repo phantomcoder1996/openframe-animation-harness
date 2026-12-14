@@ -19,3 +19,5 @@ Extends base `character-locking` for the **Nano Banana** image model group. Exec
    - For stick-figure / stylized mascots, explicitly state exact limb/hand geometry (e.g., *"thin ink-black stick arms and thin ink-black stick legs ending in crisp white mitten hands"*).
 4. **Real-Person Safety:**
    - Create cast characters via text `describe` (0-credit Nano Banana portrait), never by uploading photos of real-looking people (which can trigger downstream video refusals).
+5. **Flow Character Registration (`exec-google-flow`):**
+   - After the `#808080` 4-view turnaround sheet (`asset:CHAR_<NAME>`) is generated and approved at `0` credits, register the character in the active Google Flow project via `flow_character` (`name`, `image: "asset:CHAR_<NAME>"`, concise `look`, and `personality`) so it is reusable across all scenes and episodes via `asset:<name>`.

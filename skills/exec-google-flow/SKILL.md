@@ -14,6 +14,7 @@ Pure tool-interface skill for executing **verbatim subagent prompts** inside Goo
 
 ## 2. Dispatch Rules by Modality
 - **Image (`0` credits):** Always use `flow_generate` (`type: "image"`, `aspect_ratio`, `max_credits: 0`), referencing existing media by short `asset:<title>` (`maxItems: 3`). Do **not** use `flow_agent_images` (causes gallery `"Not found"` errors on long prompts).
+- **Flow Characters (`0` credits):** After generating and approving a character's `#808080` 4-view turnaround sheet (`asset:CHAR_<NAME>`), register it in the active Flow project via `flow_character` (`name`, `image: "asset:CHAR_<NAME>"`, `look`, `personality`, optional `voice`) and verify with `flow_characters`. *(Requires Flow's left-hand sidebar menu to be visible in Chrome.)* Registered Flow Characters can then be passed as `asset:<name>` in `reference_images` for stills or `reference_images`-mode video clips.
 - **Video (`Omni` / `Veo 3.1`):**
   - State the exact credit cost to the user before queuing paid video jobs and enforce `max_credits`.
   - **Composer Constraint:** `flow_generate` accepts **either** `first_frame`/`last_frame` **or** `reference_images`, never both. Use `flow_continue` (`mode: "exact"` or `"likeness"`, `first_frame_at` to trim dead air) whenever a shot needs both a start frame and a character lock.
