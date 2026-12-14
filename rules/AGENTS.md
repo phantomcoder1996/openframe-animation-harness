@@ -65,3 +65,19 @@ Every project uses `<project>/movie_memory.db` (SQLite) as the **sole Single Sou
 1. **When to Commit:** Commit after each **accomplished task** (e.g., approved stage/scene milestone) or **major plugin change** (when a `.git` repository is initialized).
 2. **What to Commit (Text & Plugin Only):** Stage **only** text/config files (`scripts/`, `prompts/`) and plugin files (`.agents/plugins/openframe-animation-harness/`). **Never** commit `.env`, `*.env`, `.DS_Store`, `movie_memory.db`, or binary media (`*.mp4`, `*.wav`, `*.jpeg`, `*.png`).
 3. **Conventional Commits & Push Gate:** Verify `git status` and `git diff --staged` before committing with scoped Conventional Commits (`feat(scene-01): ...`, `refactor(plugin): ...`, `docs(agents): ...`). **Never `git push`** without explicit user confirmation.
+
+---
+
+## 6. Canonical Project Directory Structure
+
+Every project must follow this layout (multi-episode series may add `EP<NN>/` subfolders and `EP<NN>_` shot prefixes):
+
+- `SERIES_BIBLE.md` & `movie_memory.db` at `<project>/` root
+- `scripts/` (or `scripts/EP<NN>/`): beat sheets and duration-locked scripts
+- `prompts/` (or `prompts/EP<NN>/` for episodic files): `01_art_director_asset_locks.md` (global at `prompts/`), `02_voice_director_tts_prompts.md`, `03_keyframe_and_storyboard_prompts.md`, `04a_cinematographer_shot_plan.md`, `04_cinematographer_video_prompts.md`, `05_soundstage_and_audio_cues.md`
+- `assets/plates/`: global character turnarounds, Master Location Plates, and Hero Prop sheets
+- `assets/keyframes/` (or `assets/keyframes/EP<NN>/`): `<SHOT_ID>_frame_0.<ext>` and `<SHOT_ID>_frame_N.<ext>` (optional `__take<N>` suffix)
+- `assets/videos/` (or `assets/videos/EP<NN>/`): `<SHOT_ID>.mp4` — always use `assets/videos/` rather than `assets/renders/`
+- `assets/audio/` (`dialogue/`, `sfx/`, `music/`, `amb/`)
+- `scenes/`: assembled scene and final master cuts
+- **Shot ID Format:** `SCENE_<NN>_SHOT_<NN>` (single-short) or `EP<NN>_SCENE_<NN>_SHOT_<NN>` (episodic)
