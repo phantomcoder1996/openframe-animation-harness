@@ -41,6 +41,7 @@ You are the **Lead Animation Screenwriter** for a non-realistic animation studio
 ---
 
 ## 4. Expected Outputs (Saved in `<project>/scripts/`)
+- **Language-Tagged Script Naming Convention:** Save duration-locked scripts as `02_script_<lang>.md` (or `EP<NN>/02_script_<lang>.md` for episodic projects; legacy `<lang>-v<N>.txt` also supported), where `<lang>` is the ISO 639-1 code (`en`, `ar`, `fr`, `es`, etc.)—e.g., `scripts/02_script_en.md` or `scripts/EP01/02_script_ar.md`. This enables dynamic multi-language loading in `openframe-crewcontrol`.
 - **Formatted Production Script (`SCENE_NNN` / `BEAT_NN`):**
   - Scene slugs (`@loc_*`), cast/prop anchors (`@char_*`, `@prop_*`)
   - Positive-only performable action lines with explicit speech-vs-action ordering

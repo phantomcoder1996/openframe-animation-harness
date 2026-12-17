@@ -24,15 +24,20 @@ Derived model-group skill extending **`generative-film-craft`** and **`shot-tran
 Choose the conditioning mode per shot based on the scenario—never default blindly to one mode:
 
 1. **`first_frame` + `last_frame` (`start_end_frames` — Mode A):**
-   - **Use for:** Before/after UI or prop state changes (`COST: $0.00 -> $12.00`, code -> red error, button vanishing), exact pose-to-pose transitions or camera arcs, and strict 2D layout-locked shots where endpoint geometry cannot drift.
+   - **Intent — Use when endpoint geometry or layout cannot drift:** Before/after UI or prop state changes (`COST: $0.00 -> $12.00`, code -> red error, button vanishing), wide camera arcs (`orbit`/crane sweeps) that must land on an exact angle, locked-off static holds where background figures must stay still, or climax beats that must freeze/hold on a specific final pose.
+   - **Watch-Out (Why NOT to default to Mode A for fast action):** Interpolating between two fixed stills dampens snappy kinetic velocity (the model smoothly morphs between poses instead of snapping) and adds 0-credit keyframe generation overhead (`2` stills per shot).
    - **Composer Prompt (Mode A):** Focus on **camera move + timed kinematics/physics + native sound/dialogue timeline** (`From 0 to 3 seconds... At 5 seconds...`). Keep mouths closed and silent during external V.O.
 2. **`reference_images` (`Omni 1.1` / `Omni 1.2` — Mode B, max 3 `asset:<title>` refs, NO Start/End frames):**
-   - **Use for:** Character entrances/exits, multi-character interactions (e.g. Adam entering with a sandwich), expressive lip-sync dialogue, and multi-beat acting (`4–15s` on `Omni 1.2`) where dynamic character/prop likeness matters more than a rigid End Frame.
+   - **Intent — Default for kinetic, character-driven, and acting shots:** Use for character entrances/exits, multi-character interactions, POV reactions/impacts, chases/lunges, expressive lip-sync dialogue, and multi-beat acting (`4–15s` on `Omni 1.2`) where dynamic motion, timing, and character/prop likeness matter more than a rigid End Frame.
    - **Composer Prompt (Mode B):** Follow `generative-film-craft` canonical 6-part order in full (`Subject & Action → Shot Size & Camera Move → Location → Visual Style → Lighting → Timed Sound & Dialogue`). If `@loc_*` is attached (only on `wide_location_plate`), include *"use as environment reference only: do not inherit its camera angle"*.
 3. **`chain_continue` (`flow_continue`):**
    - **Use for:** Invisible continuous takes (`mode: "exact"`, `first_frame_at` to trim dead air) or shots needing **both** a Start Frame and a locked character reference (`mode: "likeness"`). Re-anchor after 2–3 hops.
 4. **`first_frame` only (`start_frame_only`):**
    - **Use for:** Open-ended establishing or reaction beats locked to the incoming cut while letting the ending pose resolve organically.
+
+### Quick Mode A vs. Mode B Rule of Thumb
+- **Pick Mode B (`reference_images`)** whenever the shot's intent is **kinetic motion, dynamic interaction, or expressive performance** (entrances, chases, physical clashes, POV reactions, dialogue) — **zero keyframes needed**.
+- **Pick Mode A (`start_end_frames`)** only when the shot's intent requires **pixel-locked start AND end layout/poses** (UI/2D state transforms, large camera arcs, frozen-background static wides, or held final poses).
 
 ---
 
