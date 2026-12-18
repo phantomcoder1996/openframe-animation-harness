@@ -1100,6 +1100,20 @@ class MovieContinuityDB:
                         ),
                     )
                     stats["assets_upserted"] += 1
+                    if media_uri:
+                        has_take = conn.execute(
+                            "SELECT 1 FROM asset_takes WHERE asset_id = ? LIMIT 1", (asset_id,)
+                        ).fetchone()
+                        if not has_take:
+                            conn.execute(
+                                """
+                                INSERT INTO asset_takes (
+                                    asset_id, take_number, provider, prompt, media_uri, provider_handle,
+                                    credits, approval_status, created_at
+                                ) VALUES (?, 1, ?, ?, ?, ?, 0, 'approved', ?)
+                                """,
+                                (asset_id, provider, prompt, media_uri, provider_handle, now),
+                            )
 
             # 2. Ingest Scenes & Shots
             scenes_list = data.get("scenes")
@@ -1179,8 +1193,8 @@ class MovieContinuityDB:
                         ),
                     )
 
-                    if loc_tag:
-                        self.link_shot_asset(conn, shot_id, self._resolve_asset_id(conn, loc_tag), "location")
+                    if shot_loc_tag:
+                        self.link_shot_asset(conn, shot_id, self._resolve_asset_id(conn, shot_loc_tag), "location")
                     for ct in char_tags:
                         self.link_shot_asset(conn, shot_id, self._resolve_asset_id(conn, ct), "character")
                     for pt in prop_tags:
@@ -3087,6 +3101,10 @@ class MovieContinuityDB:
 
         with self._connect() as conn:
             assets = [dict(r) for r in conn.execute("SELECT * FROM assets").fetchall()]
+            asset_take_counts = {
+                r["asset_id"]: r["cnt"]
+                for r in conn.execute("SELECT asset_id, COUNT(*) AS cnt FROM asset_takes GROUP BY asset_id").fetchall()
+            }
             scenes = [dict(r) for r in conn.execute("SELECT * FROM scenes").fetchall()]
             shots = [dict(r) for r in conn.execute("SELECT * FROM shots ORDER BY scene_id, shot_number").fetchall()]
             imgs = [dict(r) for r in conn.execute("SELECT * FROM image_shots").fetchall()]
@@ -3115,6 +3133,8 @@ class MovieContinuityDB:
             st = (a.get("approval_status") or "pending").lower()
             if st not in valid_statuses:
                 errors.append(f"[assets] '{aid}' has invalid approval_status '{st}'.")
+            if (a.get("media_uri") or "").strip() and asset_take_counts.get(aid, 0) == 0:
+                errors.append(f"[asset_takes] Asset '{aid}' has media_uri but 0 rows in asset_takes (run db-link-media).")
 
         vids_by_shot: Dict[str, List[Dict[str, Any]]] = {}
         for v in vids:
