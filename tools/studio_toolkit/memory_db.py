@@ -245,6 +245,7 @@ class MovieContinuityDB:
                 provider_handle TEXT DEFAULT '',
                 anchor_image_shot_id INTEGER,
                 credits INTEGER DEFAULT 0,
+                cost_usd REAL DEFAULT 0.0,
                 approval_status TEXT DEFAULT 'pending',
                 review_note TEXT DEFAULT '',
                 metadata_json TEXT DEFAULT '{}',
@@ -291,6 +292,7 @@ class MovieContinuityDB:
                 first_frame_path TEXT DEFAULT '',
                 last_frame_path TEXT DEFAULT '',
                 credits INTEGER DEFAULT 0,
+                cost_usd REAL DEFAULT 0.0,
                 approval_status TEXT DEFAULT 'pending',
                 review_note TEXT DEFAULT '',
                 metadata_json TEXT DEFAULT '{}',
@@ -327,6 +329,7 @@ class MovieContinuityDB:
                 has_audio INTEGER NOT NULL DEFAULT 0,
                 provider_handle TEXT DEFAULT '',
                 credits INTEGER DEFAULT 0,
+                cost_usd REAL DEFAULT 0.0,
                 approval_status TEXT DEFAULT 'pending',
                 review_note TEXT DEFAULT '',
                 metadata_json TEXT DEFAULT '{}',
@@ -344,6 +347,7 @@ class MovieContinuityDB:
                 media_uri TEXT DEFAULT '',
                 provider_handle TEXT DEFAULT '',
                 credits INTEGER DEFAULT 0,
+                cost_usd REAL DEFAULT 0.0,
                 approval_status TEXT DEFAULT 'pending',
                 review_note TEXT DEFAULT '',
                 metadata_json TEXT DEFAULT '{}',
@@ -462,6 +466,7 @@ class MovieContinuityDB:
                 media_uri TEXT DEFAULT '',
                 provider_handle TEXT DEFAULT '',
                 credits INTEGER DEFAULT 0,
+                cost_usd REAL DEFAULT 0.0,
                 approval_status TEXT DEFAULT 'pending',
                 review_note TEXT DEFAULT '',
                 metadata_json TEXT DEFAULT '{}',
@@ -471,6 +476,9 @@ class MovieContinuityDB:
             """
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_asset_takes_asset_id ON asset_takes(asset_id)")
+        for tbl in ("image_shots", "video_shots", "audio_shots", "asset_takes"):
+            if "cost_usd" not in self._table_columns(conn, tbl):
+                conn.execute(f"ALTER TABLE {tbl} ADD COLUMN cost_usd REAL DEFAULT 0.0")
         self._ensure_v2_indexes(conn, strict=False)
 
     @staticmethod
@@ -743,6 +751,7 @@ class MovieContinuityDB:
         provider_handle: str = "",
         anchor_image_shot_id: Optional[int] = None,
         credits: int = 0,
+        cost_usd: float = 0.0,
         approval_status: str = "pending",
         review_note: str = "",
         metadata: Optional[Dict[str, Any]] = None,
@@ -779,6 +788,7 @@ class MovieContinuityDB:
                     provider_handle = CASE WHEN ? != '' THEN ? ELSE provider_handle END,
                     anchor_image_shot_id = COALESCE(?, anchor_image_shot_id),
                     credits = CASE WHEN ? > 0 THEN ? ELSE credits END,
+                    cost_usd = CASE WHEN ? > 0 THEN ? ELSE cost_usd END,
                     approval_status = COALESCE(?, approval_status),
                     review_note = CASE WHEN ? != '' THEN ? ELSE review_note END,
                     metadata_json = CASE WHEN ? != '{}' THEN ? ELSE metadata_json END
@@ -788,7 +798,7 @@ class MovieContinuityDB:
                     prov, prov, model, model, prompt, prompt, provider_prompt, provider_prompt,
                     image_path, image_path, provider_handle, provider_handle,
                     anchor_image_shot_id,
-                    credits, credits, approval_status, review_note, review_note,
+                    credits, credits, cost_usd, cost_usd, approval_status, review_note, review_note,
                     meta_json, meta_json, existing["id"],
                 ),
             )
@@ -797,12 +807,12 @@ class MovieContinuityDB:
             """
             INSERT INTO image_shots (
                 shot_id, frame_role, take_number, provider, model, prompt, provider_prompt,
-                image_path, provider_handle, anchor_image_shot_id, credits, approval_status, review_note, metadata_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                image_path, provider_handle, anchor_image_shot_id, credits, cost_usd, approval_status, review_note, metadata_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 shot_id, frame_role, take_number, prov, model, prompt, provider_prompt,
-                image_path, provider_handle, anchor_image_shot_id, credits, approval_status or "pending", review_note, meta_json, now,
+                image_path, provider_handle, anchor_image_shot_id, credits, cost_usd, approval_status or "pending", review_note, meta_json, now,
             ),
         )
         return int(cur.lastrowid)
@@ -824,6 +834,7 @@ class MovieContinuityDB:
         first_frame_path: str = "",
         last_frame_path: str = "",
         credits: int = 0,
+        cost_usd: float = 0.0,
         approval_status: str = "pending",
         review_note: str = "",
         metadata: Optional[Dict[str, Any]] = None,
@@ -852,6 +863,7 @@ class MovieContinuityDB:
                     first_frame_path = CASE WHEN ? != '' THEN ? ELSE first_frame_path END,
                     last_frame_path = CASE WHEN ? != '' THEN ? ELSE last_frame_path END,
                     credits = CASE WHEN ? > 0 THEN ? ELSE credits END,
+                    cost_usd = CASE WHEN ? > 0 THEN ? ELSE cost_usd END,
                     approval_status = COALESCE(?, approval_status),
                     review_note = CASE WHEN ? != '' THEN ? ELSE review_note END,
                     metadata_json = CASE WHEN ? != '{}' THEN ? ELSE metadata_json END
@@ -863,7 +875,7 @@ class MovieContinuityDB:
                     video_path, video_path, provider_handle, provider_handle,
                     first_image_shot_id, last_image_shot_id,
                     first_frame_path, first_frame_path, last_frame_path, last_frame_path,
-                    credits, credits, approval_status, review_note, review_note,
+                    credits, credits, cost_usd, cost_usd, approval_status, review_note, review_note,
                     meta_json, meta_json, existing["id"],
                 ),
             )
@@ -873,13 +885,13 @@ class MovieContinuityDB:
             INSERT INTO video_shots (
                 shot_id, take_number, provider, model, conditioning_mode, prompt, provider_prompt,
                 video_path, provider_handle, first_image_shot_id, last_image_shot_id,
-                first_frame_path, last_frame_path, credits, approval_status, review_note, metadata_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                first_frame_path, last_frame_path, credits, cost_usd, approval_status, review_note, metadata_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 shot_id, take_number, prov, model, conditioning_mode, prompt, provider_prompt,
                 video_path, provider_handle, first_image_shot_id, last_image_shot_id,
-                first_frame_path, last_frame_path, credits, approval_status or "pending", review_note, meta_json, now,
+                first_frame_path, last_frame_path, credits, cost_usd, approval_status or "pending", review_note, meta_json, now,
             ),
         )
         return int(cur.lastrowid)
@@ -972,6 +984,7 @@ class MovieContinuityDB:
         audio_path: str = "",
         provider_handle: str = "",
         credits: int = 0,
+        cost_usd: float = 0.0,
         approval_status: str = "pending",
         review_note: str = "",
         metadata: Optional[Dict[str, Any]] = None,
@@ -1005,6 +1018,7 @@ class MovieContinuityDB:
                     has_audio = CASE WHEN TRIM(COALESCE(NULLIF(?, ''), audio_path, '')) != '' THEN 1 ELSE 0 END,
                     provider_handle = CASE WHEN ? != '' THEN ? ELSE provider_handle END,
                     credits = CASE WHEN ? > 0 THEN ? ELSE credits END,
+                    cost_usd = CASE WHEN ? > 0 THEN ? ELSE cost_usd END,
                     approval_status = COALESCE(?, approval_status),
                     review_note = CASE WHEN ? != '' THEN ? ELSE review_note END,
                     metadata_json = CASE WHEN ? != '{}' THEN ? ELSE metadata_json END
@@ -1013,7 +1027,7 @@ class MovieContinuityDB:
                 (
                     prov, prov, model, model, prompt, prompt, provider_prompt, provider_prompt,
                     audio_path, audio_path, audio_path, provider_handle, provider_handle,
-                    credits, credits, approval_status, review_note, review_note,
+                    credits, credits, cost_usd, cost_usd, approval_status, review_note, review_note,
                     meta_json, meta_json, existing["id"],
                 ),
             )
@@ -1023,12 +1037,12 @@ class MovieContinuityDB:
             """
             INSERT INTO audio_shots (
                 shot_id, stem_type, language, cue_id, take_number, provider, model, prompt, provider_prompt,
-                audio_path, has_audio, provider_handle, credits, approval_status, review_note, metadata_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                audio_path, has_audio, provider_handle, credits, cost_usd, approval_status, review_note, metadata_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 shot_id, stem_type, language, cue_id or "", take_number, prov, model, prompt, provider_prompt,
-                audio_path, has_audio, provider_handle, credits, approval_status or "pending", review_note, meta_json, now,
+                audio_path, has_audio, provider_handle, credits, cost_usd, approval_status or "pending", review_note, meta_json, now,
             ),
         )
         return int(cur.lastrowid)
@@ -1328,6 +1342,7 @@ class MovieContinuityDB:
         omni_video_uri: Optional[str] = None,
         media_uri: Optional[str] = None,
         credits: int = 0,
+        cost_usd: float = 0.0,
         provider: Optional[str] = None,
         model: Optional[str] = None,
         provider_handle: Optional[str] = None,
@@ -1374,6 +1389,7 @@ class MovieContinuityDB:
                         image_path=start_frame_uri,
                         provider_handle=provider_handle or "",
                         credits=credits if (end_frame_uri is None and chosen_video is None) else 0,
+                        cost_usd=cost_usd if (end_frame_uri is None and chosen_video is None) else 0.0,
                         approval_status="approved",
                         metadata=metadata,
                     )
@@ -1394,6 +1410,7 @@ class MovieContinuityDB:
                         provider_handle=provider_handle or "",
                         anchor_image_shot_id=anchor_frame_id or first_id,
                         credits=credits if chosen_video is None else 0,
+                        cost_usd=cost_usd if chosen_video is None else 0.0,
                         approval_status="approved",
                         metadata=metadata,
                     )
@@ -1429,6 +1446,7 @@ class MovieContinuityDB:
                         video_path=chosen_video,
                         provider_handle=provider_handle or "",
                         credits=credits,
+                        cost_usd=cost_usd,
                         metadata=metadata,
                         first_image_shot_id=first_id,
                         last_image_shot_id=last_id,
@@ -1494,13 +1512,14 @@ class MovieContinuityDB:
                               media_uri = ?,
                               provider_handle = CASE WHEN ? != '' THEN ? ELSE provider_handle END,
                               credits = CASE WHEN ? > 0 THEN ? ELSE credits END,
+                              cost_usd = CASE WHEN ? > 0 THEN ? ELSE cost_usd END,
                               approval_status = 'locked'
                             WHERE id = ?
                             """,
                             (
                                 new_provider, new_provider, new_model, new_model,
                                 new_prompt or "", new_prompt or "", new_media,
-                                new_handle or "", new_handle or "", credits, credits, existing_at["id"],
+                                new_handle or "", new_handle or "", credits, credits, cost_usd, cost_usd, existing_at["id"],
                             ),
                         )
                     else:
@@ -1508,12 +1527,12 @@ class MovieContinuityDB:
                             """
                             INSERT INTO asset_takes (
                               asset_id, take_number, provider, model, prompt, media_uri,
-                              provider_handle, credits, approval_status, metadata_json, created_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'locked', ?, ?)
+                              provider_handle, credits, cost_usd, approval_status, metadata_json, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'locked', ?, ?)
                             """,
                             (
                                 row["asset_id"], at_take, new_provider, new_model,
-                                new_prompt or "", new_media, new_handle or "", credits, meta_json, now,
+                                new_prompt or "", new_media, new_handle or "", credits, cost_usd, meta_json, now,
                             ),
                         )
                 conn.execute(
@@ -2336,6 +2355,8 @@ class MovieContinuityDB:
         approval_status: str = "locked",
         provider_handle: str = "",
         credits: int = 0,
+        cost_usd: float = 0.0,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Insert a new audio take and enforce single-lock per (shot_id, stem_type, language, cue_id)."""
         now = datetime.now(timezone.utc).isoformat()
@@ -2386,14 +2407,15 @@ class MovieContinuityDB:
                     (shot_id, stem_norm, lang_norm, eff_cue),
                 )
             has_audio = 1 if (audio_path or "").strip() else 0
+            meta_json = json.dumps(metadata or {}, ensure_ascii=False)
             cur = conn.execute(
                 """
                 INSERT INTO audio_shots (
                     shot_id, stem_type, language, cue_id, take_number, provider, model, prompt,
-                    audio_path, has_audio, provider_handle, credits, approval_status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    audio_path, has_audio, provider_handle, credits, cost_usd, approval_status, metadata_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (shot_id, stem_norm, lang_norm, eff_cue, next_take, norm_prov, norm_model, prompt, audio_path, has_audio, provider_handle, credits, approval_status, now),
+                (shot_id, stem_norm, lang_norm, eff_cue, next_take, norm_prov, norm_model, prompt, audio_path, has_audio, provider_handle, credits, float(cost_usd or 0.0), approval_status, meta_json, now),
             )
             row = dict(conn.execute("SELECT * FROM audio_shots WHERE id = ?", (cur.lastrowid,)).fetchone())
         return row
@@ -2863,7 +2885,7 @@ class MovieContinuityDB:
         audio_shots: List[Dict[str, Any]],
         asset_takes: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
-        """Compute exact per-stage and per-item credit rollups from actual take rows."""
+        """Compute exact per-stage and per-item credit and USD cost rollups from actual take rows."""
         generations: Dict[str, int] = {}
         details: Dict[str, Dict[str, Any]] = {}
         stages: Dict[str, int] = {
@@ -2873,32 +2895,49 @@ class MovieContinuityDB:
             "stage4Video": 0,
             "stage5Audio": 0,
         }
+        stages_cost_usd: Dict[str, float] = {
+            "stage1Script": 0.0,
+            "stage2Plates": 0.0,
+            "stage3Keyframes": 0.0,
+            "stage4Video": 0.0,
+            "stage5Audio": 0.0,
+        }
         total_wasted = 0
+        total_wasted_usd = 0.0
         total_regens = 0
 
         def _summarize_group(gen_key: str, stage_key: str, rows: List[Dict[str, Any]]) -> None:
-            nonlocal total_wasted, total_regens
+            nonlocal total_wasted, total_wasted_usd, total_regens
             if not rows:
                 return
             take_credits = [max(0, int(r.get("credits") or 0)) for r in rows]
+            take_usd = [max(0.0, float(r.get("cost_usd") or 0.0)) for r in rows]
             total_gen = sum(take_credits)
+            total_gen_usd = sum(take_usd)
             active = next((r for r in rows if r.get("is_canonical")), None)
             display = active or rows[-1]
             active_credits = max(0, int(active.get("credits") or 0)) if active else 0
+            active_usd = max(0.0, float(active.get("cost_usd") or 0.0)) if active else 0.0
             wasted = max(0, total_gen - active_credits)
+            wasted_usd = max(0.0, total_gen_usd - active_usd)
             regens = sum(1 for r in rows if r.get("_is_regen"))
             model = str(display.get("model") or "").strip()
             provider = _infer_provider(model, str(display.get("provider") or "").strip()) or "unknown"
 
             generations[gen_key] = total_gen
             stages[stage_key] += total_gen
+            stages_cost_usd[stage_key] += total_gen_usd
             total_wasted += wasted
+            total_wasted_usd += wasted_usd
             total_regens += regens
             entry: Dict[str, Any] = {
                 "unitCost": active_credits,
                 "regens": regens,
                 "totalCredits": total_gen,
                 "wastedCredits": wasted,
+                "unitCostUsd": round(active_usd, 6),
+                "totalCostUsd": round(total_gen_usd, 6),
+                "wastedCostUsd": round(wasted_usd, 6),
                 "provider": provider,
             }
             if model:
@@ -2916,9 +2955,10 @@ class MovieContinuityDB:
             copied = [dict(r) for r in rows]
             MovieContinuityDB._annotate_canonical_slots(copied, key_fn, path_col)
             for r in copied:
-                r["_generated"] = bool(r.get(path_col) or r.get("provider_handle") or r.get("credits"))
+                r["_generated"] = bool(r.get(path_col) or r.get("provider_handle") or r.get("credits") or r.get("cost_usd"))
                 if str(r.get("provider") or "").lower() in ("human_mic", "local", "kokoro"):
                     r["credits"] = 0
+                    r["cost_usd"] = 0.0
             generated_slots = set()
             for r in sorted(copied, key=lambda r: (r.get("take_number") or 1, r["id"])):
                 r["_is_regen"] = r["_generated"] and r["slot_key"] in generated_slots
@@ -2947,10 +2987,10 @@ class MovieContinuityDB:
 
         aud_groups: Dict[str, List[Dict[str, Any]]] = {}
         for a in audio_shots:
-            # Free local/human_mic takes always have 0 credits; paid APIs (google_flow, elevenlabs, fish_audio) keep their recorded credits.
+            # Free local/human_mic takes always have 0 cost; paid APIs (google_flow, google_tts, elevenlabs, fish_audio) keep their recorded credits/USD.
             prov = str(a.get("provider") or "").lower()
             if prov in ("human_mic", "local", "kokoro"):
-                a = {**a, "credits": 0}
+                a = {**a, "credits": 0, "cost_usd": 0.0}
             stem = str(a.get("stem_type") or "DX").upper()
             aud_groups.setdefault(f"audio:{a['slot_key']}", []).append(a)
         for gk, rows in aud_groups.items():
@@ -2967,6 +3007,7 @@ class MovieContinuityDB:
                 model = _normalize_model_name(str(r.get("model") or "").strip()) or media_type
                 prov = _infer_provider(model, str(r.get("provider") or "").strip()) or "unknown"
                 cr = 0 if prov in ("human_mic", "local", "kokoro") else max(0, int(r.get("credits") or 0))
+                usd = 0.0 if prov in ("human_mic", "local", "kokoro") else max(0.0, float(r.get("cost_usd") or 0.0))
                 if "asset_id" in r:
                     gen_key = f"plate:{r['asset_id']}"
                 elif media_type == "Image":
@@ -2982,7 +3023,7 @@ class MovieContinuityDB:
                     (prov, gen_key),
                     {"provider": prov, "genKey": gen_key, "mediaType": media_type, "takes": []},
                 )
-                grp["takes"].append({"model": model, "credits": cr, "is_canonical": r["is_canonical"], "_is_regen": r["_is_regen"]})
+                grp["takes"].append({"model": model, "credits": cr, "cost_usd": usd, "is_canonical": r["is_canonical"], "_is_regen": r["_is_regen"]})
 
         _collect_take_rows("Image", image_shots)
         _collect_take_rows("Video", video_shots)
@@ -2996,18 +3037,29 @@ class MovieContinuityDB:
             count = len(takes)
             regens = sum(1 for t in takes if t["_is_regen"])
             total_gen = sum(t["credits"] for t in takes)
+            total_gen_usd = sum(t["cost_usd"] for t in takes)
             active = next((t for t in takes if t["is_canonical"]), None)
             active_credits = active["credits"] if active else 0
+            active_usd = active["cost_usd"] if active else 0.0
             wasted = max(0, total_gen - active_credits)
+            wasted_usd = max(0.0, total_gen_usd - active_usd)
             effective = max(0, total_gen - wasted)
+            effective_usd = max(0.0, total_gen_usd - wasted_usd)
 
             p_entry = provider_acc.setdefault(
                 prov,
-                {"provider": prov, "total": 0, "effective": 0, "wasted": 0, "regens": 0, "count": 0, "models": {}, "shots": []},
+                {
+                    "provider": prov, "total": 0, "effective": 0, "wasted": 0,
+                    "totalCostUsd": 0.0, "effectiveCostUsd": 0.0, "wastedCostUsd": 0.0,
+                    "regens": 0, "count": 0, "models": {}, "shots": [],
+                },
             )
             p_entry["total"] += total_gen
             p_entry["effective"] += effective
             p_entry["wasted"] += wasted
+            p_entry["totalCostUsd"] += total_gen_usd
+            p_entry["effectiveCostUsd"] += effective_usd
+            p_entry["wastedCostUsd"] += wasted_usd
             p_entry["regens"] += regens
             p_entry["count"] += count
             p_entry["shots"].append(
@@ -3020,6 +3072,9 @@ class MovieContinuityDB:
                     "effective": effective,
                     "wasted": wasted,
                     "total": total_gen,
+                    "effectiveCostUsd": round(effective_usd, 6),
+                    "wastedCostUsd": round(wasted_usd, 6),
+                    "totalCostUsd": round(total_gen_usd, 6),
                 }
             )
 
@@ -3031,28 +3086,46 @@ class MovieContinuityDB:
                 m_key = f"{media_type}::{m_name}"
                 m_entry = p_entry["models"].setdefault(
                     m_key,
-                    {"model": m_name, "mediaType": media_type, "count": 0, "regens": 0, "effective": 0, "wasted": 0, "total": 0},
+                    {
+                        "model": m_name, "mediaType": media_type, "count": 0, "regens": 0,
+                        "effective": 0, "wasted": 0, "total": 0,
+                        "effectiveCostUsd": 0.0, "wastedCostUsd": 0.0, "totalCostUsd": 0.0,
+                    },
                 )
                 m_count = len(m_takes)
                 m_total = sum(t["credits"] for t in m_takes)
+                m_total_usd = sum(t["cost_usd"] for t in m_takes)
                 m_active = next((t for t in m_takes if t["is_canonical"]), None)
                 m_wasted = max(0, m_total - (m_active["credits"] if m_active else 0))
+                m_wasted_usd = max(0.0, m_total_usd - (m_active["cost_usd"] if m_active else 0.0))
                 m_effective = max(0, m_total - m_wasted)
+                m_effective_usd = max(0.0, m_total_usd - m_wasted_usd)
                 m_entry["count"] += m_count
                 m_entry["regens"] += sum(1 for t in m_takes if t["_is_regen"])
                 m_entry["total"] += m_total
                 m_entry["effective"] += m_effective
                 m_entry["wasted"] += m_wasted
+                m_entry["totalCostUsd"] += m_total_usd
+                m_entry["effectiveCostUsd"] += m_effective_usd
+                m_entry["wastedCostUsd"] += m_wasted_usd
 
         by_provider = []
         for p_entry in provider_acc.values():
             models_list = sorted(
-                p_entry["models"].values(),
-                key=lambda x: (-x["total"], -x["count"], x["model"]),
+                (
+                    {
+                        **m,
+                        "totalCostUsd": round(m["totalCostUsd"], 6),
+                        "effectiveCostUsd": round(m["effectiveCostUsd"], 6),
+                        "wastedCostUsd": round(m["wastedCostUsd"], 6),
+                    }
+                    for m in p_entry["models"].values()
+                ),
+                key=lambda x: (-x["total"], -x["totalCostUsd"], -x["count"], x["model"]),
             )
             shots_list = sorted(
                 p_entry["shots"],
-                key=lambda x: (-x["total"], x["mediaType"], x["genKey"]),
+                key=lambda x: (-x["total"], -x["totalCostUsd"], x["mediaType"], x["genKey"]),
             )
             by_provider.append(
                 {
@@ -3060,20 +3133,27 @@ class MovieContinuityDB:
                     "total": p_entry["total"],
                     "effective": p_entry["effective"],
                     "wasted": p_entry["wasted"],
+                    "totalCostUsd": round(p_entry["totalCostUsd"], 6),
+                    "effectiveCostUsd": round(p_entry["effectiveCostUsd"], 6),
+                    "wastedCostUsd": round(p_entry["wastedCostUsd"], 6),
                     "regens": p_entry["regens"],
                     "count": p_entry["count"],
                     "models": models_list,
                     "shots": shots_list,
                 }
             )
-        by_provider.sort(key=lambda x: (-x["total"], -x["count"], x["provider"]))
+        by_provider.sort(key=lambda x: (-x["total"], -x["totalCostUsd"], -x["count"], x["provider"]))
 
         total_credits = sum(stages.values())
+        total_cost_usd = round(sum(stages_cost_usd.values()), 6)
         return {
             "total": total_credits,
             "wasted": total_wasted,
+            "total_cost_usd": total_cost_usd,
+            "wasted_cost_usd": round(total_wasted_usd, 6),
             "regens": total_regens,
             "stages": stages,
+            "stages_cost_usd": {k: round(v, 6) for k, v in stages_cost_usd.items()},
             "generations": generations,
             "details": details,
             "by_provider": by_provider,

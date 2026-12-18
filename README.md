@@ -17,7 +17,7 @@ An end-to-end, multi-agent generative animation harness for **Google Antigravity
 </p>
 
 1. **Modular Skills (Guidebooks + Locking + Swappable APIs)**
-   Upgrade a skill or swap an image/video/audio model once in `model_registry.json`—every future project inherits it automatically. Prompt craft is decoupled from execution (`exec-google-flow`, `exec-fish-audio`, `exec-elevenlabs`).
+   Upgrade a skill or swap an image/video/audio model once in `model_registry.json`—every future project inherits it automatically. Prompt craft is decoupled from execution (`exec-google-flow`, `exec-google-tts`, `exec-fish-audio`, `exec-elevenlabs`).
 2. **Bible + Memory DB (`SERIES_BIBLE.md` + `movie_memory.db`)**
    SQLite + FTS5 hybrid RAG acts as the **Single Source of Truth**. It tracks `@char_*`, `@loc_*`, and `@prop_*` locks, historical prompts, takes, credit spend, and downstream dependencies across scenes.
 3. **Multimodal Visual QA (Agents With Eyes)**
@@ -63,6 +63,7 @@ Or place it directly in your workspace under `.agents/plugins/openframe-animatio
 | Dependency | Purpose | Required? | Setup Link |
 | :--- | :--- | :--- | :--- |
 | **Flow MCP (OpenFrame Fork)** | Google Flow image/video generation (Nano Banana, Veo 3.1, Omni 1.1/1.2), Kokoro/Gemini TTS, FFmpeg assembly, `whisper.cpp` captions, plus `flow_rename` & `flow_assets` search | **Recommended** (Default image/video backend) | [`phantomcoder1996/flow-mcp`](https://github.com/phantomcoder1996/flow-mcp) (forked from [`GTAI-1/flow-mcp`](https://github.com/GTAI-1/flow-mcp)) |
+| **Google Gemini TTS API** | Expressive TTS (`gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`), per-turn style, inline `<tags>`, & Voice Design via REST/SDK (`exec-google-tts`; billed in USD, always asks before generating) | Optional (Audio) | [ai.google.dev](https://ai.google.dev) |
 | **ElevenLabs MCP** | High-expression TTS (`eleven_v4`, `eleven_v3`), SFX (`sound_effects`), and Music generation | Optional (Audio/SFX) | `https://api.elevenlabs.io/v1/mcp` |
 | **Fish Audio API** | Free/low-cost neural TTS (`s2.1-pro-free`) via REST (`exec-fish-audio`) | Optional (Audio) | [fish.audio](https://fish.audio) |
 
@@ -88,6 +89,9 @@ FISH_AUDIO_API_KEY=your_fish_audio_api_key
 
 # Required only if using ElevenLabs MCP (exec-elevenlabs for TTS, SFX, or Music)
 ELEVENLABS_API_KEY=your_elevenlabs_api_key
+
+# Required only if using Google Gemini TTS API (exec-google-tts / gemini-3.8-flash-tts, billed in USD)
+GEMINI_API_KEY=your_gemini_api_key
 ```
 
 > [!NOTE]
@@ -124,7 +128,7 @@ python3 tools/studio_toolkit/cli.py export --db /path/to/my-movie/movie_memory.d
 - **No Redundant `project_master.json`:** `cli.py init` does not scaffold `project_master.json`. `SERIES_BIBLE.md` holds the creative direction & model allowlist, and `movie_memory.db` is the sole structured source of truth (`validate --db` and `export --db` read directly from SQLite; `db-ingest` remains available for optional JSON import).
 - **Provider-Agnostic Identifiers:** Use `asset_tag` (`@char_*`, `@loc_*`, `@prop_*`, `@voice_*`) as the canonical cross-scene tag and `provider` + `provider_handle` for provider-specific handles (avoid provider-locked `flow_handle` / `flow_tag` naming).
 - **Right Command per Modality:** Use `db-link-media` for `image_shots`, `video_shots`, and `assets` (updating `media_uri`, `provider`, `provider_handle`, `locking_prompt`, and `approval_status`), and use `db-record-audio` for `audio_shots` (`DX`, `SFX`, `MX`, `AMB`).
-- **Always Populate Entity Tags & Exact Prompts:** Keep `character_tags_json`, `prop_tags_json`, and `@`-prefixed `location_tag` populated on every shot via `db-ingest` so `rag-search` and `rag-context-pack` can retrieve shots by entity tag, and always pass the exact prompt, `--provider`, `--model`, `--provider-handle`, and `--credits` that produced each take.
+- **Always Populate Entity Tags & Exact Prompts:** Keep `character_tags_json`, `prop_tags_json`, and `@`-prefixed `location_tag` populated on every shot via `db-ingest` so `rag-search` and `rag-context-pack` can retrieve shots by entity tag, and always pass the exact prompt, `--provider`, `--model`, `--provider-handle`, and `--credits` (or `--cost-usd` for USD-billed providers like `google_tts`) that produced each take.
 - **Never Pass Frame Filenames as `shot_id`:** `db-update --type shot` and `db-link-media --shot-id` must target base shot IDs (e.g. `SCENE_01_SHOT_02`), never keyframe/take stems (`SCENE_01_SHOT_02_frame_0__take1`).
 
 ---

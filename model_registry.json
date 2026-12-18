@@ -191,6 +191,54 @@
       "execution_skill": "exec-elevenlabs",
       "mcp_server": "elevenlabs"
     },
+    "gemini-3.8-flash-tts": {
+      "provider": "google_tts",
+      "aliases": ["Gemini 3.8 Flash TTS", "gemini_3_8_flash_tts"],
+      "modality": "audio",
+      "model_group": "gemini-tts",
+      "prompt_skills": ["tts-prompting", "tts-prompting_gemini-tts"],
+      "execution_skill": "exec-google-tts",
+      "mcp_server": null,
+      "locked_speed": 1.0,
+      "billing_unit": "usd",
+      "requires_cost_approval": true,
+      "supports_voice_design": true,
+      "pricing_usd": {
+        "effective_through_2026_12_31": {
+          "input_per_1m_tokens": 0.50,
+          "output_audio_per_1m_tokens": 9.00
+        },
+        "effective_from_2027_01_01": {
+          "input_per_1m_tokens": 1.00,
+          "output_audio_per_1m_tokens": 18.00
+        },
+        "approx_audio_tokens_per_sec": 25
+      }
+    },
+    "gemini-3.8-flash-lite-tts": {
+      "provider": "google_tts",
+      "aliases": ["Gemini 3.8 Flash-Lite TTS", "gemini_3_8_flash_lite_tts"],
+      "modality": "audio",
+      "model_group": "gemini-tts",
+      "prompt_skills": ["tts-prompting", "tts-prompting_gemini-tts"],
+      "execution_skill": "exec-google-tts",
+      "mcp_server": null,
+      "locked_speed": 1.0,
+      "billing_unit": "usd",
+      "requires_cost_approval": true,
+      "supports_voice_design": true,
+      "pricing_usd": {
+        "effective_through_2026_12_31": {
+          "input_per_1m_tokens": 0.50,
+          "output_audio_per_1m_tokens": 6.00
+        },
+        "effective_from_2027_01_01": {
+          "input_per_1m_tokens": 1.00,
+          "output_audio_per_1m_tokens": 12.00
+        },
+        "approx_audio_tokens_per_sec": 25
+      }
+    },
     "gemini-tts-flash": {
       "provider": "google_flow",
       "modality": "audio",

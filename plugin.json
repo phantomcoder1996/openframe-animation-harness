@@ -1,7 +1,7 @@
 {
   "name": "openframe-animation-harness",
   "version": "1.0.0",
-  "description": "End-to-end multi-agent harness for generative animation production with modular skills, model routing (Google Veo 3.1, Gemini Omni, Nano Banana, Fish Audio, ElevenLabs), multimodal visual QA, and SQLite Continuity RAG memory.",
+  "description": "End-to-end multi-agent harness for generative animation production with modular skills, model routing (Google Veo 3.1, Gemini Omni, Nano Banana, Google Gemini TTS, Fish Audio, ElevenLabs), multimodal visual QA, and SQLite Continuity RAG memory.",
   "author": "OpenFrame",
   "keywords": [
     "animation",
@@ -9,6 +9,7 @@
     "veo-3.1",
     "gemini-omni",
     "nano-banana",
+    "google-tts",
     "elevenlabs",
     "fish-audio",
     "keyframe",

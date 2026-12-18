@@ -5,7 +5,7 @@ description: Base TTS & Voice Design skill (model-agnostic). Defines Voice DNA (
 
 # Base TTS & Vocal Performance Prompting Skill
 
-Vendor-agnostic base skill for designing character Voice DNA and directing line-by-line vocal performances. Derived skills (`tts-prompting_fish-audio`, `tts-prompting_elevenlabs`, `tts-prompting_google-tts`) translate these cues into model-specific syntax; execution is handled separately by `exec_*` skills.
+Vendor-agnostic base skill for designing character Voice DNA and directing line-by-line vocal performances. Derived skills (`tts-prompting_fish-audio`, `tts-prompting_elevenlabs`, `tts-prompting_gemini-tts`, `tts-prompting_google-tts`) translate these cues into model-specific syntax; execution is handled separately by `exec_*` skills.
 
 ## 1. Master Character Voice DNA Blueprint
 For every recurring speaking character, lock:
