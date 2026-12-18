@@ -1,7 +1,7 @@
 # Movie Continuity RAG Database Schema (`movie_memory.db`)
 
 SQLite schema implemented by [`memory_db.py`](../tools/studio_toolkit/memory_db.py) with `PRAGMA foreign_keys = ON`.  
-All media tables use provider-agnostic columns (`provider`, `model`, `prompt`, `provider_prompt`, `provider_handle`, `asset_tag`, `metadata_json`) so any generation backend (`google_flow`, `higgsfield`, `fish_audio`, `elevenlabs`, `local`, etc.) can be stored uniformly.
+All media tables use provider-agnostic columns (`provider`, `model`, `prompt`, `provider_prompt`, `provider_handle`, `asset_tag`, `metadata_json`) so any generation backend (`google_flow`, `google_tts`, `higgsfield`, `fish_audio`, `elevenlabs`, `local`, etc.) can be stored uniformly.
 
 ## ER Diagram
 
@@ -60,6 +60,7 @@ erDiagram
         TEXT provider_handle
         INTEGER anchor_image_shot_id FK
         INTEGER credits
+        REAL cost_usd
         TEXT approval_status
         TEXT review_note
         TEXT metadata_json
@@ -82,6 +83,7 @@ erDiagram
         TEXT first_frame_path
         TEXT last_frame_path
         INTEGER credits
+        REAL cost_usd
         TEXT approval_status
         TEXT review_note
         TEXT metadata_json
@@ -125,6 +127,7 @@ erDiagram
         INTEGER has_audio
         TEXT provider_handle
         INTEGER credits
+        REAL cost_usd
         TEXT approval_status
         TEXT review_note
         TEXT metadata_json

@@ -309,6 +309,7 @@ def cmd_db_link_media(args):
         omni_video_uri=args.omni_video,
         media_uri=args.media_uri,
         credits=args.credits,
+        cost_usd=args.cost_usd,
         provider=args.provider,
         model=args.model,
         provider_handle=args.provider_handle,
@@ -454,6 +455,7 @@ def cmd_db_record_audio(args):
     """Register a recorded audio take in audio_shots and lock it per (shot_id, stem_type, language, cue_id)."""
     db = MovieContinuityDB(args.db)
     handle = (getattr(args, "voice_id", None) or args.provider_handle or "").strip()
+    meta = json.loads(args.metadata_json) if getattr(args, "metadata_json", None) else None
     row = db.add_audio_take(
         shot_id=args.shot_id,
         audio_path=args.audio_path,
@@ -466,6 +468,8 @@ def cmd_db_record_audio(args):
         approval_status=args.status,
         provider_handle=handle,
         credits=args.credits,
+        cost_usd=args.cost_usd,
+        metadata=meta,
     )
     print(json.dumps({"recorded": True, "audio_shot": row}, indent=2, ensure_ascii=False))
 
@@ -567,7 +571,8 @@ def main():
     link_p.add_argument("--omni-video", default=None, help="Path/URI to rendered Gemini Omni video clip")
     link_p.add_argument("--media-uri", default=None, help="Path/URI to rendered asset sheet or voice file")
     link_p.add_argument("--credits", type=int, default=0, help="Actual provider credits deducted for this take")
-    link_p.add_argument("--provider", default=None, help="Provider name (e.g. google_flow, elevenlabs, fish_audio)")
+    link_p.add_argument("--cost-usd", type=float, default=0.0, help="Actual cost in USD billed for this take (for dollar-billed providers such as google_tts)")
+    link_p.add_argument("--provider", default=None, help="Provider name (e.g. google_flow, google_tts, elevenlabs, fish_audio)")
     link_p.add_argument("--model", default=None, help="Model name used for this take")
     link_p.add_argument("--provider-handle", default=None, help="Provider asset/gallery handle")
     link_p.add_argument("--metadata-json", default=None, help="Optional JSON metadata (e.g. chars, duration_sec)")
@@ -647,6 +652,8 @@ def main():
     dra_p.add_argument("--provider-handle", default="", help="Provider voice/generation handle (e.g. voice_id)")
     dra_p.add_argument("--voice-id", default="", help="Alias for --provider-handle (TTS voice ID)")
     dra_p.add_argument("--credits", type=int, default=0, help="Actual provider credits deducted for this take")
+    dra_p.add_argument("--cost-usd", type=float, default=0.0, help="Actual cost in USD billed for this take (e.g. 0.00135 for google_tts)")
+    dra_p.add_argument("--metadata-json", default=None, help="Optional JSON metadata (e.g. prompt_tokens, output_audio_tokens, duration_sec)")
     dra_p.add_argument("--status", default="locked", choices=["approved", "locked", "pending", "rejected"], help="Initial status")
 
     # 19. db-repair

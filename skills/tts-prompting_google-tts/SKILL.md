@@ -7,6 +7,8 @@ description: Derived TTS prompting rules for Google Gemini TTS Flash and Kokoro 
 
 Extends base **`tts-prompting`** for Google Gemini TTS Flash and Kokoro. Execution (`flow_narrate`, `flow_voices`, `flow_transcribe`) is handled separately by **`exec-google-flow`**.
 
+*(For Google's direct Gemini TTS API — `gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts` with `speechMetadata.style`, `<expression>` tags, Voice Design, and USD billing — use **`tts-prompting_gemini-tts`** + **`exec-google-tts`** instead.)*
+
 ## Model-Specific Prompting Rules
 1. **Gemini TTS Flash (`engine: "gemini"`):**
    - Provide clean verbatim spoken text (no Fish Audio `[bracket]` tags) plus a concise natural-language **`style` performance note** covering tone, pacing, micro-pauses (`350ms` after sentence), and punchline inflection.

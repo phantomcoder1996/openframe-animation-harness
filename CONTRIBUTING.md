@@ -30,7 +30,7 @@ Consistent naming lets the Coordinator and `model_registry.json` auto-discover a
 | **Base Skills** (`skills/`) | `kebab-case/SKILL.md` | `character-locking`, `shot-transition-planner`, `tts-prompting` |
 | **Guidebook Skills** (`skills/`) | `guidebook-<modality>/SKILL.md` | `guidebook-imagegen`, `guidebook-videogen` |
 | **Derived Prompting Skills** (`skills/`) | `<base>_<model-group>/SKILL.md` | `character-locking_nanobanana`, `video-prompting_veo-omni`, `tts-prompting_fish-audio` |
-| **Execution Skills** (`skills/`) | `exec-<provider>/SKILL.md` | `exec-google-flow`, `exec-fish-audio`, `exec-elevenlabs` |
+| **Execution Skills** (`skills/`) | `exec-<provider>/SKILL.md` | `exec-google-flow`, `exec-google-tts`, `exec-fish-audio`, `exec-elevenlabs` |
 | **Templates** (`templates/<modality>/`) | `NN_<name>.template.md` | `01_character_turnaround_4view.template.md` |
 | **Toolkit** (`tools/studio_toolkit/`) | `snake_case.py` | `cli.py`, `memory_db.py`, `validator.py`, `exporter.py` |
 

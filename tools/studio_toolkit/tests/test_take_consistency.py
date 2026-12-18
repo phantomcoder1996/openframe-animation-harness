@@ -158,6 +158,46 @@ class TakeConsistencyTests(unittest.TestCase):
         out = self.db.link_media(shot_id=self.shot, video_uri="assets/v2.mp4", prompt="video prompt")
         self.assertNotIn("warnings", out)
 
+    def test_usd_cost_tracking_and_rollups_for_google_tts(self):
+        with self.db._connect() as conn:
+            conn.execute("INSERT INTO assets(asset_id,category) VALUES ('VOICE_LEAD','voice')")
+        self.db.link_media(
+            asset_id="VOICE_LEAD",
+            media_uri="assets/audio/auditions/lead_preview.wav",
+            provider="google_tts",
+            model="gemini-3.8-flash-tts",
+            provider_handle="voice_abc123",
+            credits=0,
+            cost_usd=0.00225,
+            prompt="Warm mature British narrator",
+        )
+        self.db.add_audio_take(
+            self.shot, "assets/audio/dx_t1.wav", language="en", stem_type="DX",
+            provider="google_tts", model="gemini-3.8-flash-tts",
+            provider_handle="voice_abc123", credits=0, cost_usd=0.001125,
+            metadata={"prompt_tokens": 50, "output_audio_tokens": 122},
+            approval_status="rejected",
+        )
+        self.db.add_audio_take(
+            self.shot, "assets/audio/dx_t2.wav", language="en", stem_type="DX",
+            provider="google_tts", model="gemini-3.8-flash-tts",
+            provider_handle="voice_abc123", credits=0, cost_usd=0.00135,
+            metadata={"prompt_tokens": 50, "output_audio_tokens": 147},
+            approval_status="locked",
+        )
+        data = self.db.query_dashboard()
+        costs = data["credits_summary"]
+        self.assertEqual(costs["total"], 0)
+        self.assertAlmostEqual(costs["total_cost_usd"], 0.004725, places=6)
+        self.assertAlmostEqual(costs["wasted_cost_usd"], 0.001125, places=6)
+        self.assertAlmostEqual(costs["stages_cost_usd"]["stage2Plates"], 0.00225, places=6)
+        self.assertAlmostEqual(costs["stages_cost_usd"]["stage5Audio"], 0.002475, places=6)
+        gtts = next(p for p in costs["by_provider"] if p["provider"] == "google_tts")
+        self.assertEqual(gtts["total"], 0)
+        self.assertAlmostEqual(gtts["totalCostUsd"], 0.004725, places=6)
+        self.assertAlmostEqual(gtts["effectiveCostUsd"], 0.0036, places=6)
+        self.assertAlmostEqual(gtts["wastedCostUsd"], 0.001125, places=6)
+
 
 if __name__ == "__main__":
     unittest.main()
