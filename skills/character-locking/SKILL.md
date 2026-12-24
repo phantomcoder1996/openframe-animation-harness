@@ -31,17 +31,17 @@ In Google Flow and multimodal conditioning platforms, uploaded assets are bound 
 
 ## 3. The 4-View Character Turnaround Sheet Prompt (`16:9`, `#FFFFFF`)
 
-Reference turnaround sheets are generated on a **pure white background (`#FFFFFF`)** in **`16:9`** before video generation begins. This **layout structure** is fixed regardless of animation style (always insert the active project's own Master Style Lock):
+Reference turnaround sheets are generated on a **pure white background (`#FFFFFF`)** in **`16:9`** before video generation begins, matching the bundled plugin layout reference **`assets/character_sheet_layout_ref.jpg`**. This **5-zone layout structure** is fixed regardless of animation style (always insert the active project's own Master Style Lock — never copy the identity, clothing, or art style of the layout reference):
 
-- **4 full-body views** of the same character from head to shoes in **one horizontal row**, **same scale**: `front`, `three-quarter turned left`, `left profile`, `back`.
-- **Top-right corner:** a **head-and-shoulders close-up cut at the bottom by a circular arc**.
-- Arms relaxed at the sides.
+- **Left ~75% of canvas (4 full-body views, one horizontal row, identical height scale, head to shoes):** `front`, `three-quarter turned left`, `left profile`, `back`, arms relaxed at the sides.
+- **Right ~25% of canvas (dedicated 5th column beside the back view, upper half):** a large **front-facing head-and-shoulders close-up cut cleanly at the bottom by a smooth circular arc**, with clean empty white space below it.
 - **No text, no labels.**
+- **Layout-Only Reference Rule:** Attach `<plugin_root>/assets/character_sheet_layout_ref.jpg` as a layout-only reference whenever generating a character turnaround sheet (budgeting 1 slot of the image model's reference limit), and explicitly state in prose that it governs **layout, view angles, spacing, and circular-arc close-up placement only**.
 
 ### Turnaround Sheet Prompt Template:
 
 ```
-[PROJECT STYLE LOCK: medium, line weight/surface, shading/fills, proportions, palette discipline] character turnaround sheet, 16:9, pure white background (#FFFFFF): [rendering traits matching project style]. Four full-body views of the same [character subject] from head to shoes in one row, same scale: front, three-quarter turned left, left profile, back, and in the top right corner a head-and-shoulders close-up cut at the bottom by a circular arc. [Deterministic Identity DNA: age, build, skin tone, facial geometry, hair topology, expression]. [Costume Architecture: top-to-bottom garments, colors, footwear, distinctive visual anchors], arms relaxed at the sides. No text, no labels.
+[PROJECT STYLE LOCK: medium, line weight/surface, shading/fills, proportions, palette discipline] character turnaround sheet, 16:9, pure white background (#FFFFFF): [rendering traits matching project style]. Follow ONLY the five-zone layout, view angles, spacing, and upper-right circular-arc close-up placement of the attached layout reference image (keeping the project's own style, character, and wardrobe). Across the left three-quarters of the canvas, four full-body views of the same [character subject] from head to shoes in one row, same scale: front, three-quarter turned left, left profile, back, arms relaxed at the sides. In the dedicated upper-right column beside the back view with empty white space beneath it, a large front-facing head-and-shoulders close-up of the same character cut cleanly at the bottom by a smooth circular arc. [Deterministic Identity DNA: age, build, skin tone, facial geometry, hair topology, expression]. [Costume Architecture: top-to-bottom garments, colors, footwear, distinctive visual anchors]. No text, no labels.
 ```
 
 ### Multi-Character Collage (For Tight Reference Caps)
