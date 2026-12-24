@@ -122,6 +122,27 @@
       "supports_video_refs": true,
       "conditioning_modes": ["reference_images", "video_ref", "start_end_frames", "start_frame_only", "chain_continue"]
     },
+    "kling-4.5-preview": {
+      "provider": "higgsfield",
+      "aliases": ["Kling 4.5 Preview", "kling_4_5_preview", "Kling 4.5"],
+      "modality": "video",
+      "model_group": "kling",
+      "prompt_skills": [
+        "generative-film-craft",
+        "shot-transition-planner",
+        "shot-recipe-router",
+        "video-prompting_kling"
+      ],
+      "execution_skill": "exec-higgsfield",
+      "mcp_server": "higgsfield",
+      "min_duration_sec": 3.0,
+      "max_duration_sec": 45.0,
+      "max_refs": 10,
+      "recommended_ref_budget": 6,
+      "supports_draft_upscale": true,
+      "prompt_modes": ["precision", "director"],
+      "conditioning_modes": ["text_to_video", "reference_images", "start_end_frames", "start_frame_only"]
+    },
     "fish-s2.1-pro-free": {
       "provider": "fish_audio",
       "aliases": ["s2.1-pro-free"],

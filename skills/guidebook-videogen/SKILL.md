@@ -1,6 +1,6 @@
 ---
 name: guidebook-videogen
-description: Comprehensive, extensible video model selection guidebook for cinematographer Pass A. Verified against community & official capabilities (Veo 3.1 Lite/Fast/Quality, Gemini Omni 1.1/1.2 Flash, Seedance 2.0, Kling 3.0 Omni) covering reference image/video limits, start/end frames, duration windows, relative cost tiers, native audio, and popular use cases.
+description: Comprehensive, extensible video model selection guidebook for cinematographer Pass A. Verified against community & official capabilities (Veo 3.1 Lite/Fast/Quality, Gemini Omni 1.1/1.2 Flash, Seedance 2.0, Kling 3.0 Omni, Kling 4.5 Preview) covering reference image/video limits, start/end frames, duration windows, relative cost tiers, native audio, and popular use cases.
 ---
 
 # Video Generation Model Selection Guidebook (`guidebook-videogen`)
@@ -44,15 +44,19 @@ Use this guidebook during **Pass A (`04a_cinematographer_shot_plan.md`)** to cho
 - **Popular Use Cases:** Reference-heavy multi-asset continuity (`9` images + `3` videos + `3` audio), granular camera vector steering (pans, tracking, push-ins), smooth stylized/2D animation motion & action physics, and carrying camera/atmospheric continuity from prior video clips.
 - **Watch-Outs:** Multimodal `@-refs` and strict `first/last` frame interpolation are typically separate modes.
 
-### D. Kling (`3.0` / `3.0 Omni`)
-- **Duration & Cadence:** Up to **`15s`** standalone clips.
-- **Conditioning Modes:**
-  - **Elements UI:** Up to **7 multi-angle reference images per character/object** for deep 3D/multi-angle identity locking.
-  - **Custom Storyboard Mode:** Up to **6 per-shot script prompts** with individual duration controls inside a single `<=15s` request.
-  - **Start/End Frame Interpolation** & **Video-to-Video Motion Transfer** (driving performance from a reference video).
-- **Native Audio:** Full synchronized dialogue/SFX/lip-sync with explicit **Native Audio On/Off** control.
-- **Popular Use Cases:** Multi-cut dialogue sequences (shot-reverse-shot) scripted in one Storyboard call, complex high-velocity action, strict multi-angle character locking (`Elements`), native in-scene text/typography rendering (product ads), and motion-transfer performance.
-- **Watch-Outs:** Can add unwanted camera drama to static shots unless the camera is explicitly locked down.
+### D. Kling (`3.0 Omni` / `4.5 Preview` via Higgsfield)
+- **Kling 4.5 Preview (`kling-4.5-preview`, Higgsfield):**
+  - **Tiers & Relative Cost:** `480p` draft (`draft: true`, ~`1 credit/s`) → `1080p` upscale via `draft_job_id` only for approved takes.
+  - **Duration & Cadence:** **`3s` to `45s`** continuous (`ONE TAKE`) or multi-cut (`CUTS` / `MONTAGE`) in a single generation.
+  - **Conditioning Modes:** Up to **`10` reference pictures** (`<<<image_1>>>..<<<image_10>>>`, e.g., character sheets + place plate + 3–4 style/impact keyframes) **OR** `first_frame` + `last_frame` (mutually exclusive). Supports `prompt_mode: "precision"` (strict script adherence) and `"director"` (expanded action/camera choreography).
+  - **Native Audio:** Synchronized voices, SFX, and optional music (explicitly lock `"No music."` when using an external score; speech paced at `<= 2.0` words/s).
+  - **Popular Use Cases:** Long-form `15–45s` anime/stylized action fights (`action-fight` recipe), multi-cut dialogue/story sequences in one take, reference-heavy ensembles (`<=10` refs), and cheap `480p` multi-take exploration before `1080p` finalization.
+  - **Watch-Outs:** Requires deterministic pre-flight validation (`cli.py preflight`) to prevent timeline gaps/overlaps and speech rushing; safety filter may block aggressive combat wording unless framed as fantasy/family-friendly.
+- **Kling 3.0 / 3.0 Omni:**
+  - **Duration & Cadence:** Up to **`15s`** standalone clips.
+  - **Conditioning Modes:** **Elements UI** (`<=7` multi-angle refs), **Custom Storyboard Mode** (`<=6` per-shot prompts), **Start/End Frame Interpolation**, and **Video-to-Video Motion Transfer**.
+  - **Native Audio:** Full synchronized dialogue/SFX/lip-sync with explicit **Native Audio On/Off** control.
+  - **Watch-Outs:** Can add unwanted camera drama to static shots unless the camera is explicitly locked down.
 
 ---
 
@@ -66,8 +70,9 @@ Use this guidebook during **Pass A (`04a_cinematographer_shot_plan.md`)** to cho
 | **Extended Acting / Multi-Beat Dialogue (`10–15s`)** | `omni-1.2` | `kling-3.0-omni` / `seedance-2.0` | `reference_images` |
 | **UI / 2D State Transform or Seamless Loop (`Frame 0 -> Frame N`)** | `omni-1.1-flash` / `omni-1.2` | `veo-3.1` (`Lite`/`Quality`) | `start_end_frames` |
 | **Stylized / Animated Rig Motion & Camera Steering** | `seedance-2.0` | `omni-1.2` / `veo-3.1` | `reference_images` or `start_end_frames` |
-| **Multi-Cut Sequence / Shot-Reverse-Shot in 1 Generation** | `kling-3.0-omni` (Storyboard) | `omni-1.2` | `storyboard` / `reference_images` |
-| **High-Velocity Action & Motion Transfer** | `kling-3.0-omni` | `seedance-2.0` | `video_ref` / `Elements` |
+| **Multi-Cut Sequence / Shot-Reverse-Shot in 1 Generation** | `kling-4.5-preview` (`3–45s`, `CUTS`) | `kling-3.0-omni` (Storyboard) / `omni-1.2` | `reference_images` / `storyboard` |
+| **Long-Form Action Fight / Sakuga Choreography (`15–45s`)** | `kling-4.5-preview` (`<=10` refs, `480p` draft → `1080p`) | `omni-1.2` (`<=15s` micro-shots) / `seedance-2.0` | `reference_images` (`precision`/`director`) |
+| **High-Velocity Action & Motion Transfer** | `kling-4.5-preview` / `kling-3.0-omni` | `seedance-2.0` | `reference_images` / `video_ref` |
 | **In-Scene Typography / Commercial Product Ad** | `kling-3.0-omni` | `veo-3.1` (`Quality` / `Ingredients`) | `Elements` / `reference_images` |
 | **Fast Cheap Drafts / Motion-Path Testing** | `omni-1.1-flash` (`360p`) / `veo-3.1-lite` | `omni-1.2` | `start_end_frames` / `reference_images` |
 
