@@ -474,6 +474,32 @@ def cmd_db_record_audio(args):
     print(json.dumps({"recorded": True, "audio_shot": row}, indent=2, ensure_ascii=False))
 
 
+def cmd_preflight(args):
+    """Run model-specific prompt pre-flight validation (currently kling-4.5-preview)."""
+    import subprocess
+
+    plugin_root = Path(__file__).resolve().parent.parent.parent
+    script = plugin_root / "skills" / "video-prompting_kling" / "scripts" / "preflight.py"
+    if not script.exists():
+        print(f"ERROR: preflight script not found at {script}", file=sys.stderr)
+        sys.exit(2)
+
+    cmd = [sys.executable, str(script), str(Path(args.prompt).resolve())]
+    if args.seconds is not None:
+        cmd += ["--duration", str(args.seconds)]
+    if args.mode:
+        cmd += ["--mode", args.mode]
+    if args.refs is not None:
+        cmd += ["--refs", str(args.refs)]
+    if args.limit is not None:
+        cmd += ["--limit", str(args.limit)]
+    if args.strict:
+        cmd.append("--strict")
+
+    result = subprocess.run(cmd)
+    sys.exit(result.returncode)
+
+
 def cmd_db_repair(args):
     """Repair duplicate paths, colliding takes, missing SFX cue_ids, junk assets, and seed asset_takes."""
     db = MovieContinuityDB(args.db)
@@ -661,6 +687,16 @@ def main():
     rep_p.add_argument("--db", required=True, help="Path to SQLite Continuity DB")
     rep_p.add_argument("--dry-run", action="store_true", help="Preview changes without modifying the database")
 
+    # 20. preflight
+    pf_p = subparsers.add_parser("preflight", help="Run zero-cost prompt pre-flight validation (e.g. Kling 4.5)")
+    pf_p.add_argument("prompt", help="Path to the prompt text file")
+    pf_p.add_argument("--model", default="kling-4.5-preview", help="Target model id (default: kling-4.5-preview)")
+    pf_p.add_argument("--seconds", "--duration", dest="seconds", type=float, default=None, help="Target clip duration in seconds")
+    pf_p.add_argument("--mode", choices=["auto", "t2v", "refs"], default="auto", help="auto (default): refs when --refs > 0, else t2v")
+    pf_p.add_argument("--refs", type=int, default=0, help="Number of attached reference images (0 = text-to-video)")
+    pf_p.add_argument("--limit", type=int, default=None, help="Prompt character limit override")
+    pf_p.add_argument("--strict", action="store_true", help="Exit non-zero if any FAIL is reported")
+
     args = parser.parse_args()
     if args.command == "init":
         cmd_init(args)
@@ -694,6 +730,8 @@ def main():
         cmd_db_record_audio(args)
     elif args.command == "db-repair":
         cmd_db_repair(args)
+    elif args.command == "preflight":
+        cmd_preflight(args)
 
 
 if __name__ == "__main__":

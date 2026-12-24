@@ -44,7 +44,7 @@ Use this guidebook when selecting an image model for **asset locking (`art_direc
 
 | Use Case / Image Task | 1st Choice (If Allowlisted) | 2nd Choice (If Allowlisted) | Key Rule |
 | :--- | :--- | :--- | :--- |
-| **4-View Character / Prop Sheet (`#808080`)** | `nano-banana-2.1` / `nano-banana-pro` | `flux-kontext` | Use `Pro` for intricate faces/5th macro panel; `2.1` for fast bold-ink 2D. |
+| **4-View Character Sheet (`16:9`, `#FFFFFF`) / Prop Sheet (`#808080`)** | `nano-banana-2.1` / `nano-banana-pro` | `flux-kontext` | Use `Pro` for intricate faces/top-right circular-arc close-up inset; `2.1` for fast bold-ink 2D. |
 | **Empty Master Location Plate & Day/Night Variants** | `nano-banana-2.1` | `flux-2` / `imagen-3` | Generate daylight first, then anchor night variant on daylight plate. |
 | **`Frame 0` Multi-Image Fusion (`<=3` refs)** | `nano-banana-2.1` / `nano-banana-pro` | `flux-kontext` | Enforce `plate_scope` (omit wide `@loc_*` on tight shots). |
 | **`Frame N` Delta-Edit Anchored on `Frame 0`** | `nano-banana-pro` / `nano-banana-2.1` | `flux-kontext` | Attach `Frame 0` only; state exact changed pose/camera/UI digits. |

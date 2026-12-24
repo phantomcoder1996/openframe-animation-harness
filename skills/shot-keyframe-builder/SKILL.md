@@ -5,7 +5,7 @@ description: Compose per-shot Start Frame (Frame 0) and End Frame (Frame N) imag
 
 # Shot Keyframe Builder (`Frame 0` & `Frame N` Image Prompting Skill)
 
-This skill bridges **isolated reference assets** (the Art Director's `#808080` 4-view character/prop turnarounds and empty Master Location Plates) and **shot cinematography** (the Cinematographer's camera angle, focal length, lighting vector, and blocking) into paired **Start Frame (`Frame 0`)** and **End Frame (`Frame N`)** still keyframe prompts for **Google Veo 3.1**.
+This skill bridges **isolated reference assets** (the Art Director's `16:9` `#FFFFFF` 4-view character turnarounds, `#808080` prop turnarounds, and empty Master Location Plates) and **shot cinematography** (the Cinematographer's camera angle, focal length, lighting vector, and blocking) into paired **Start Frame (`Frame 0`)** and **End Frame (`Frame N`)** still keyframe prompts for **Google Veo 3.1**.
 
 ---
 

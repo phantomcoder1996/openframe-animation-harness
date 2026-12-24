@@ -1,6 +1,6 @@
 ---
 name: character-locking
-description: Lock recurring character visual identity, facial contours, proportions, hair topology, costume architecture, and Google Flow @tag handles. Generates 4-view turnaround sheet image prompts on neutral grey (#808080) and establishes Reference Locks to prevent generative character drift across scenes.
+description: Lock recurring character visual identity, facial contours, proportions, hair topology, costume architecture, and Google Flow @tag handles. Generates 16:9 pure-white (#FFFFFF) 4-view turnaround sheets (front, three-quarter turned left, left profile, back) with a top-right circular-arc head-and-shoulders close-up, plus multi-character collage guidance for tight reference budgets.
 ---
 
 # Character Consistency & Locking Skill
@@ -29,29 +29,24 @@ In Google Flow and multimodal conditioning platforms, uploaded assets are bound 
   Reference lock — @Barnaby_Turnaround is the exact supplied character identity anchor; maintain identical facial topography, hair volume, goggle geometry, and sweater knit texture in every frame.
   ```
 
-## 3. The 4-View Character Turnaround Sheet Prompt
+## 3. The 4-View Character Turnaround Sheet Prompt (`16:9`, `#FFFFFF`)
 
-Reference turnaround sheets are generated on a neutral grey background (`#808080`) using an image engine (Gemini 2.5 Flash Image / Nano Banana Pro / Midjourney) before video generation begins.
+Reference turnaround sheets are generated on a **pure white background (`#FFFFFF`)** in **`16:9`** before video generation begins. This **layout structure** is fixed regardless of animation style (always insert the active project's own Master Style Lock):
+
+- **4 full-body views** of the same character from head to shoes in **one horizontal row**, **same scale**: `front`, `three-quarter turned left`, `left profile`, `back`.
+- **Top-right corner:** a **head-and-shoulders close-up cut at the bottom by a circular arc**.
+- Arms relaxed at the sides.
+- **No text, no labels.**
 
 ### Turnaround Sheet Prompt Template:
 
 ```
-A professional animation character model sheet turnaround on a neutral grey studio backdrop (#808080).
-Arranged in a precise 4-column lineup:
-- Column 1: Full-body front-facing standing pose with matching front-facing portrait.
-- Column 2: Full-body left profile view (90-degree left) with left profile portrait.
-- Column 3: Full-body right profile view (90-degree right) with right profile portrait.
-- Column 4: Full-body rear view directly from behind with rear cranial portrait.
-
-SUBJECT: [Detailed Character Name]
-[Deterministic Facial Geometry: e.g. Stylized 3D character, soft heart-shaped jawline, high cheekbones, wide-set circular emerald-green eyes, short upturned button nose, subtle dusting of copper freckles across the bridge.]
-[Hair Topology: e.g. Volumetric chestnut-brown hair sculpted in chunky stylized 3D locks, swept diagonally from right to left, side tufts extending over the ears, matte texture.]
-[Costume Architecture: e.g. Heavy mustard-yellow chunky cable-knit wool sweater, thick ribbed turtle neck collar, worn beneath an unbuttoned moss-green heavy canvas utility vest with dual bronze snap-closure pockets, dark charcoal straight-cut trousers, rugged brown leather work boots with brass eyelets.]
-[Distinctive Visual Anchors: e.g. Oversized round brass-framed flight goggles resting high on the forehead with tinted cyan lenses and a distressed dark brown leather strap.]
-
-LIGHTING & RENDER:
-Uniform neutral studio key lighting, soft even fill, soft gentle shadows. Neutral relaxed expression, mouth closed, hands resting at sides. [PROJECT STYLE LOCK, e.g. stylized 3D with soft subsurface scattering | anime cel-shading with clean line art | photoreal 50mm portrait photography], clean sharp silhouettes, orthographic-feeling flat perspective, plain uncluttered backdrop, a clean unlabeled reference sheet.
+[PROJECT STYLE LOCK: medium, line weight/surface, shading/fills, proportions, palette discipline] character turnaround sheet, 16:9, pure white background (#FFFFFF): [rendering traits matching project style]. Four full-body views of the same [character subject] from head to shoes in one row, same scale: front, three-quarter turned left, left profile, back, and in the top right corner a head-and-shoulders close-up cut at the bottom by a circular arc. [Deterministic Identity DNA: age, build, skin tone, facial geometry, hair topology, expression]. [Costume Architecture: top-to-bottom garments, colors, footwear, distinctive visual anchors], arms relaxed at the sides. No text, no labels.
 ```
+
+### Multi-Character Collage (For Tight Reference Caps)
+
+When a video model or UI caps reference images (e.g., **Kling 4.5's common 6-reference budget**), pack **2 characters onto a single 16:9 pure-white (`#FFFFFF`) composite sheet** — side-by-side (`LEFT` / `RIGHT`) or stacked (`TOP` row / `BOTTOM` row), same scale, generous white gutter so silhouettes never touch, **no text, no labels**. In the video prompt's `REFERENCES` block, explicitly map each character to its region inside the composite image.
 
 ## 4. World-State Timeline & Wardrobe Variations
 
@@ -75,4 +70,4 @@ When the `flow` MCP server is available:
 1. **Check Existing Cast**: Call `flow_characters` and `flow_assets` before creating a duplicate character.
 2. **Create Reusable Flow Character**: Call `flow_character` with the character's visual description (`describe`, preferred) or your rendered turnaround image. Avoid uploading photos of real-looking people (video refusals). Flow creates a reusable cast member referenceable as `asset:<name>`.
 3. **In-Place Restyling**: Use `flow_character_edit` (with `look`) to restyle an existing character's portrait for free while preserving their name, personality, and voice across all referencing scenes.
-4. **Render 4-View Sheet**: Use `flow_generate` (image mode, 0 credits) or `flow_agent_images` to render the `#808080` turnaround sheet, poll with `flow_wait`, and link the downloaded file into `movie_memory.db`.
+4. **Render 4-View Sheet**: Use `flow_generate` (image mode, 0 credits) or `flow_agent_images` to render the `16:9` pure-white (`#FFFFFF`) turnaround sheet, poll with `flow_wait`, and link the downloaded file into `movie_memory.db`.
