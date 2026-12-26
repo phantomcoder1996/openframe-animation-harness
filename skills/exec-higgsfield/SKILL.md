@@ -10,12 +10,23 @@ Pure tool-interface skill for executing **verbatim subagent prompts** on **Higgs
 ---
 
 ## 1. Prerequisites & Pre-Flight Checks
-1. **Dependencies:** Confirm the `higgsfield` MCP connector, `python3`, and `ffmpeg` are available before queuing jobs.
-2. **Model Discovery:** Verify live model IDs, duration limits, and parameters via `models_explore`.
-3. **Continuity & Signals Pre-Flight (`movie_memory.db`):**
+1. **Dependencies:** Confirm the `higgsfield` MCP connector (or the optional `@higgsfield/cli` setup below), `python3`, and `ffmpeg` are available before queuing jobs.
+2. **Optional CLI Setup (`@higgsfield/cli`):** If the `higgsfield` MCP connector is not configured in your environment, you can optionally install and authenticate the Higgsfield CLI and companion skills:
+   ```bash
+   # 1. Install the CLI globally
+   npm i -g @higgsfield/cli
+
+   # 2. Authenticate in the browser
+   higgsfield auth login
+
+   # 3. Install companion Higgsfield skills (optional)
+   npx skills add higgsfield-ai/skills
+   ```
+3. **Model Discovery:** Verify live model IDs, duration limits, and parameters via `models_explore`.
+4. **Continuity & Signals Pre-Flight (`movie_memory.db`):**
    - Run `cli.py db-signals --db <project_dir>/movie_memory.db` (and `cli.py db-dependents` if regenerating an upstream asset/shot).
    - Never overwrite `approved`/`locked` rows without explicit user request or an active signal.
-4. **Prompt Pre-Flight Gate:** Run `cli.py preflight <prompt_file> --model kling-4.5-preview --seconds <S> --refs <N>` and confirm **`PASS`** before spending credits.
+5. **Prompt Pre-Flight Gate:** Run `cli.py preflight <prompt_file> --model kling-4.5-preview --seconds <S> --refs <N>` and confirm **`PASS`** before spending credits.
 
 ---
 
