@@ -29,11 +29,11 @@ Use this guidebook during **Pass A (`04a_cinematographer_shot_plan.md`)** to cho
 - **Tiers & Relative Cost:** `360p` drafts cost ~1/3 of `720p`; `Omni 1.2 Flash` is ~30% cheaper per second than `1.1` while upgrading physics, continuity, and reference adherence (upscalable to `1080p`/`4K` on supported tiers).
 - **Duration & Cadence:** `Omni 1.1 Flash` up to **`10s`**; `Omni 1.2 Flash` up to **`15s`** native (plus **Omni Extend** for sequence continuation).
 - **Conditioning Modes (Primary Strength = Multimodal References):**
-  - **`reference_images` ("Ingredients"):** Used heavily with **up to 6 reference images** (characters, style boards, props, locations) to lock multi-shot identity **without** always needing Start/End frames.
+  - **`reference_images` ("Ingredients"):** Used heavily with **up to 7 reference images** (characters, style boards, props, locations) to lock multi-shot identity **without** always needing Start/End frames.
   - **Video References & Conversational Editing (`1.2`):** Supports **video-to-video inputs / video references** and multi-turn conversational edits (e.g., relight, swap props, shift angle) without regenerating from scratch.
   - **`start_end_frames` / `start_frame_only`:** Also supported for locked endpoints and UI/2D state transforms.
 - **Native Audio:** Synchronized SFX, ambience, and speech (`1.2` improves multi-speaker routing & lip-sync).
-- **Popular Use Cases:** Multi-reference character/brand consistency (`<=6` refs) without rigid End Frames, `10–15s` multi-beat acting & dialogue (`1.2`), conversational video-to-video edits & relighting, fast `360p` prototyping, `720p` 2D/UI state transitions, and seamless **Omni Extend** continuations.
+- **Popular Use Cases:** Multi-reference character/brand consistency (`<=7` refs) without rigid End Frames, `10–15s` multi-beat acting & dialogue (`1.2`), conversational video-to-video edits & relighting, fast `360p` prototyping, `720p` 2D/UI state transitions, and seamless **Omni Extend** continuations.
 - **Watch-Outs:** On `1.1`, extended shots can suffer occasional jump cuts or lower reference adherence (prefer `1.2` for `>8s` or multi-ref shots). Omit wide `@loc_*` on tight shots (`plate_scope`) to prevent camera-angle cloning.
 
 ### C. ByteDance Seedance (`2.0`)
@@ -64,7 +64,7 @@ Use this guidebook during **Pass A (`04a_cinematographer_shot_plan.md`)** to cho
 
 | Use Case / Shot Type | 1st Choice (If Allowlisted) | 2nd Choice (If Allowlisted) | Recommended Conditioning |
 | :--- | :--- | :--- | :--- |
-| **Multi-Ref Character/Scene Consistency (No End Frame Needed)** | `omni-1.2` (`<=6` refs) | `seedance-2.0` (`<=9` imgs) / `veo-3.1` (`<=3` refs) | `reference_images` |
+| **Multi-Ref Character/Scene Consistency (No End Frame Needed)** | `omni-1.2` (`<=7` refs) | `seedance-2.0` (`<=9` imgs) / `veo-3.1` (`<=3` refs) | `reference_images` |
 | **Video-to-Video Reference, Relight, or Conversational Edit** | `omni-1.2` | `seedance-2.0` (`<=3` vid refs) | `video_ref` / `edit` |
 | **Talking Head & Precision Lip-Sync (`<=8s`)** | `veo-3.1` | `omni-1.2` | `reference_images` or `start_end_frames` |
 | **Extended Acting / Multi-Beat Dialogue (`10–15s`)** | `omni-1.2` | `kling-3.0-omni` / `seedance-2.0` | `reference_images` |

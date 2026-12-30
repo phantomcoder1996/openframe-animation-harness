@@ -65,6 +65,13 @@ Pristine stylized 3D environment render, volumetric light shafts with floating d
 An official animation production environment concept sheet, widescreen format. Multiple views of [LOCATION NAME], including a wide establishing shot, reverse entrance angle, and detailed workbench close-ups. Day and twilight lighting color script callouts. Stylized 3D CGI aesthetic, bold structural linework, rich painterly textures, architectural annotations, clean production art layout on a neutral grey background.
 ```
 
+### C. Rotated / Close-Up Angle Plates (Spatial, Anchor-Prop & Depth-Map Precautions)
+When generating a rotated or tighter angle plate from an existing wide Master Location Plate (so close-up/OTS shots do not hallucinate doors, windows, or furniture):
+1. **Preserve 3D Furniture-to-Wall Orientation & Spatial Gaps:** Explicitly describe the exact geometric relationship between foreground/midground furniture and background walls (e.g., whether a counter, desk, or table runs perpendicular, diagonal, or parallel to a wall, and the open floor/aisle gap separating them) so the model does not flatten perpendicular furniture flush against a wall.
+2. **Preserve Shared Surface & Floor Anchor Props (Exact Geometry):** Inventory every hero apparatus, fixture, and prop resting on shared surfaces (tables, counters, shelves, floors) that falls inside or borders the new camera frustum, and explicitly lock its **exact silhouette, part count, and left-to-right arrangement** so components never merge, deform, or disappear between cuts.
+3. **Depth-Map Occlusion & Lower-Body Continuity:** When staging a character in a midground (`MG`) zone behind a foreground (`FG`) surface (table, desk, counter) using a depth map, either crop cleanly above the waist at the `FG` edge or—when open `MG` floor is visible beside or beneath the `FG` surface—explicitly describe the character's visible lower body (trousers/skirt/legs) standing on the `MG` floor so the `FG` mask never clips or erases their legs.
+4. **No Background Prop Duplication in Macro / Tight Close-Ups:** When framing a tight close-up or macro insert of a foreground anchor prop/apparatus using the wide Master Location Plate as a reference, explicitly instruct that the foreground prop/apparatus appears **only once in the foreground** and is **not** duplicated on any midground/background counter or wall in soft bokeh.
+
 ---
 
 ## 5. Google Flow MCP Integration (`flow_*`, 0 Credits)
