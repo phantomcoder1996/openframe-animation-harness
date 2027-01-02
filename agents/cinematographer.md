@@ -28,7 +28,8 @@ Output **`04a_cinematographer_shot_plan.md`** before any shot keyframes are gene
 4. **Plate Scope Tag (`plate_scope`):** Tag every shot `wide_location_plate` (full room visible; attach `@loc_*`) or `tight_no_wide_plate` (OTS, CU, reverse 3/4, macro; omit wide `@loc_*` so downstream generators obey your tight camera angle).
 5. **Per-Shot Model & Conditioning Selection (Allowlist + `guidebook-videogen`):**
    - **Always load `guidebook-videogen`** alongside `model_registry.json`, and restrict choices strictly to **`SERIES_BIBLE.md`'s Project Model Allowlist**.
-   - Select `video_model` and `conditioning_mode` (`start_end_frames`, `reference_images`, `chain_continue`, `start_frame_only`) per shot based on `guidebook-videogen`'s strengths/failure-modes matrix:
+   - Select `video_model` and `conditioning_mode` (`start_end_frames`, `reference_images`, `video_ref`, `chain_continue`, `start_frame_only`) per shot based on `guidebook-videogen`'s strengths/failure-modes matrix:
+     * **`video_ref` (3D Previs-to-Final):** When a shared 3D previs/blocking `.mp4` clip exists to guarantee exact multi-angle room architecture, furniture orientation, and kinetic timing → load **`previs-to-video`** in Pass B and attach `[previs.mp4, asset:CHAR_*, asset:PROP_*, asset:LOC_*]`.
      * **`start_end_frames`:** For UI/prop state changes, exact pose-to-pose transitions, camera arcs, or strict 2D layout locks → hand off `Frame 0` & `Frame N` requirements to `keyframe_artist`.
      * **`reference_images`:** For character entrances/exits, multi-character interactions, expressive lip-sync, or multi-beat acting where dynamic likeness beats a rigid End Frame (honoring `max_refs`; no `Frame N` needed).
      * **`chain_continue`:** For unbroken continuous takes or shots requiring both a Start Frame and a locked character reference (re-anchor every 2–3 hops).
@@ -39,7 +40,7 @@ Output **`04a_cinematographer_shot_plan.md`** before any shot keyframes are gene
 ## 3. Pass B — Video Prompt Construction (After Keyframes & Locks)
 
 Output **`04_cinematographer_video_prompts.md`**:
-1. Load `generative-film-craft`, `shot-transition-planner`, and the selected model's **`video-prompting_<model_group>`** skill.
+1. Load `generative-film-craft`, `shot-transition-planner`, the selected model's **`video-prompting_<model_group>`** skill, and **`previs-to-video`** whenever any shot uses a 3D previs `.mp4` reference (`video_ref`).
 2. **Lock Style, Characters, Locations & Props:** Always repeat positive-only Master Style Lock and visible character/prop/lighting descriptions, bind approved `asset:<title>` handles, and obey mutual-exclusivity rules (`frames` vs `reference_images`).
 3. **Gated Audio Policy (Respecting `voice_director` & `sound_designer`):**
    - **External-Stem Mode (Default when using external V.O. & 4-stem mix):** Disable native audio via model toggle if supported, or prompt strict acoustic neutrality (*quiet dry room, closed silent mouth, no music or speech*) so `sound_designer` can mix clean `DX/AMB/SFX/MX` stems.
@@ -59,5 +60,6 @@ Output **`04_cinematographer_video_prompts.md`**:
 - `generative-film-craft`
 - `shot-transition-planner`
 - `shot-keyframe-builder`
+- `previs-to-video`
 - `continuity-rag-memory`
 - *(Plus the active `video-prompting_<model_group>` skill resolved from `model_registry.json`)*

@@ -38,6 +38,9 @@ Choose the conditioning mode per shot based on the scenario—never default blin
    - **Use for:** Invisible continuous takes (`mode: "exact"`, `first_frame_at` to trim dead air) or shots needing **both** a Start Frame and a locked character reference (`mode: "likeness"`). Re-anchor after 2–3 hops.
 4. **`first_frame` only (`start_frame_only`):**
    - **Use for:** Open-ended establishing or reaction beats locked to the incoming cut while letting the ending pose resolve organically.
+5. **3D Previs Video Reference (`video_ref` on `Omni 1.2`, inside `reference_images`, max `7` total ingredients):**
+   - **Use for:** Styling an animated 3D previs/blocking `.mp4` clip into final 2D/stylized animation while keeping mathematically exact multi-angle room architecture, furniture orientation, and snappy blocking timing.
+   - **Mandatory Skill:** Always load **`previs-to-video`** to bind `[previs.mp4, asset:CHAR_*, asset:PROP_*, asset:LOC_*]`, map every 3D dummy/proxy explicitly to its final sheet, restrict `asset:LOC_*` to textures/palette only, layer facial acting & secondary cloth/hair motion over the blocking, and sync dialogue/SFX timestamps to the exact previs beats.
 
 ### Quick Mode A vs. Mode B Rule of Thumb
 - **Pick Mode B (`reference_images`)** whenever the shot's intent is **kinetic motion, dynamic interaction, or expressive performance** (entrances, chases, physical clashes, POV reactions, dialogue) — **zero keyframes needed**.
