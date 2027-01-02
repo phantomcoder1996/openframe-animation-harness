@@ -90,6 +90,21 @@ Structured templates (Omni `[GOAL] … [LOCK STACK]`, Veo interpolation) may lab
 
 ---
 
+## 5b. Animation Speed, Timing Curves & Cadence (`1s` / `2s` / `3s`)
+
+Uniform linear motion makes both 3D previs and generative video look floaty and robotic. Control motion speed deliberately at **both** the previs/blocking stage and the video-prompt stage:
+
+| Beat Type | Animation Cadence | Real-Time Timing & Easing Rule |
+| :--- | :--- | :--- |
+| **Fast kinetic action** (throws, catches, impacts, recoil snaps, light flashes, energy arcs, whip pans) | **On 1s** (`24` unique poses/s) | Crisp **anticipation (`6–10` frames / `0.25–0.40s`) → explosive accent (`4–8` frames / `0.15–0.35s`, exponential punch) → overshoot → quick settle (`4–8` frames)**. Keep ballistic flights brisk (`0.35–0.60s`), never floaty. |
+| **Dialogue acting & gestures** (head tilts, brow raises, arm gestures, weight shifts) | **On 2s** (`12` unique poses/s) | Distinct crisp pose-to-pose accents synced to speech syllables (`easeOutQuad` / `easeOutBack`) with brief `4–8` frame micro-holds on key expressions. |
+| **Quiet anticipation & reaction holds** (listening, suspense beat before an ignition/reveal) | **On 3s / Held** (`8` poses/s or stillness) | Hold the pose cleanly (`0.3–1.0s` stillness or subtle breathing) to create contrast so the fast accent right after pops with impact. |
+
+- **In 3D Previs (Blender / Three.js):** Never leave all keyframes on slow default Bezier curves. Use explicit easing (`EXPO` / `BACK` overshoot / `QUAD` acceleration) on kinetic accents, real-world velocity for thrown/moving props, and stepped/crisp pose holds on dialogue and suspense beats—because generative video-to-video models inherit the exact motion speed of the previs reference.
+- **In Video Prompts:** State the real-time pace explicitly per beat (e.g., *"crisp snappy real-time 2D TV animation speed on 2s for dialogue and snappy on 1s for the fast toss/catch; real speed throughout, no floaty slow motion"*), and align exact second timestamps to the previs beats.
+
+---
+
 ## 6. Continuity Modes (Google Flow)
 
 **Frames vs. Ingredients are mutually exclusive in Flow's composer.** Setting `first_frame`/`last_frame` drops `reference_images`, and vice versa.
