@@ -32,9 +32,9 @@ Every video prompt (and every keyframe still prompt, minus sound) follows this o
 
 | # | Block | What goes here |
 | :-- | :--- | :--- |
-| 1 | **Subject & action** | Who does what: the single action with a beginning and an end. |
+| 1 | **Subject & action** | Who does what: the single action with a beginning and an end, **plus each character's exact spatial position relative to foreground/midground/background objects** (e.g., standing behind the west end of the workbench, left of the doorway). |
 | 2 | **Shot size & camera move** | One named behaviour: `locked-off static`, `slow push-in`, `slow pull-back`, `orbit`, `crane up`, `tracking alongside`, `handheld`. |
-| 3 | **Location** | The set, described from the first second (no timestamped location changes, see §5). |
+| 3 | **Location** | The set and **exact scene/view angle** (e.g., referencing a named `VIEW` from the multi-angle location sheet), described from the first second (no timestamped location changes, see §5). |
 | 4 | **Visual style** | The project's style lock (anime cel-shading, stylized 3D, 35 mm film photoreal, etc.). |
 | 5 | **Lighting** | Key/fill/practical direction, colour, and time of day. |
 | 6 | **Sound & dialogue timeline** | Second-by-second beats with every spoken line placed at the exact second it's said, plus SFX/ambience. |
@@ -58,7 +58,8 @@ Structured templates (Omni `[GOAL] … [LOCK STACK]`, Veo interpolation) may lab
 | | Liquid rising in transparent tubes/straws; transparent containers being drunk from |
 
 **Re-staging patterns:**
-- **Throw/catch or hand-off** → split it: Shot A ends on the release; Shot B starts with the object *already* in the receiver's closed hand (see `hero-prop-locking`).
+- **Throw/catch or hand-off** → split it: Shot A ends on the release; Shot B starts with the incoming prop or with the object *already* in the receiver's hands (see `hero-prop-locking`). When showing a throw/toss in Shot A, describe a **natural gravity-curved parabolic trajectory** with realistic forward momentum and weight, aimed explicitly **along the thrower's eyeline toward the off-screen receiver's screen-edge position** (exiting cleanly across the side edge toward the receiver rather than floating vertically upward), and match that incoming entry vector in Shot B.
+- **Visible-Character Reference Parity (No Unreferenced Cameos / OTS):** Every character visible anywhere in the frame—even a blurred foreground over-the-shoulder edge—must have their character reference sheet attached. If a character's reference sheet is **not** attached (or to keep a clean reveal for the reverse shot), frame a clean single shot with that character completely off-screen rather than adding an unreferenced OTS shoulder.
 - **Particles/debris/explosions** → imply them: a reaction shot, a light flash on faces, a sound cue, or a single large slow element in place of many small ones.
 - **Crowd reaction** → a single representative reaction in close-up.
 - **Turning while tracked** → keep the subject moving straight and let the environment change around them, or cut.
